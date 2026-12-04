@@ -38,7 +38,7 @@ export class PrismaSaleRepository implements ISaleRepository {
   async create(data: CreateSaleDto, receiptNumber: string): Promise<Sale> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        // 1. Fetch all products in one query (par id ou localId)
+        // 1. Fetch all products in one query (par id ou localId) avec leurs composants (packs/kits)
         const requestedProductIds = [...new Set(data.items.map((i) => i.productId))];
         const productList = await tx.product.findMany({
           where: {
@@ -46,6 +46,13 @@ export class PrismaSaleRepository implements ISaleRepository {
               { id: { in: requestedProductIds } },
               { localId: { in: requestedProductIds } },
             ],
+          },
+          include: {
+            components: {
+              include: {
+                component: true,
+              },
+            },
           },
         });
         type PRow = (typeof productList)[0];
@@ -67,26 +74,46 @@ export class PrismaSaleRepository implements ISaleRepository {
         });
         const allowNegativeStock = negStockSetting?.value !== 'false';
 
-        // 2. Validate existence and cumulative stock per product
-        const cumulativeQty = new Map<string, number>();
+        // 2. Validate existence and cumulative physical stock (décompose automatiquement les packs/kits)
+        const cumulativeQty = new Map<string, { name: string; available: number; requested: number }>();
         for (let i = 0; i < data.items.length; i++) {
           const product = products[i];
           const item = data.items[i];
           if (!product) {
             throw new BadRequestException(`Produit ${item.productId} non trouvé`);
           }
-          const prevQty = cumulativeQty.get(product.id) ?? 0;
-          const newTotalQty = prevQty + Number(item.quantity);
-          cumulativeQty.set(product.id, newTotalQty);
 
-          if (Number(product.stockQty) < newTotalQty) {
+          if (product.components && product.components.length > 0) {
+            for (const comp of product.components) {
+              const compQty = Number(item.quantity) * Number(comp.quantity);
+              const existing = cumulativeQty.get(comp.componentId) ?? {
+                name: comp.component.name,
+                available: Number(comp.component.stockQty),
+                requested: 0,
+              };
+              existing.requested += compQty;
+              cumulativeQty.set(comp.componentId, existing);
+            }
+          } else {
+            const existing = cumulativeQty.get(product.id) ?? {
+              name: product.name,
+              available: Number(product.stockQty),
+              requested: 0,
+            };
+            existing.requested += Number(item.quantity);
+            cumulativeQty.set(product.id, existing);
+          }
+        }
+
+        for (const [, check] of cumulativeQty) {
+          if (check.available < check.requested) {
             if (!allowNegativeStock) {
               throw new BadRequestException(
-                `Stock insuffisant pour "${product.name}" (disponible : ${product.stockQty}, demandé : ${newTotalQty})`,
+                `Stock insuffisant pour "${check.name}" (disponible : ${check.available}, demandé : ${check.requested})`,
               );
             }
             this.logger.warn(
-              `⚠️ Stock théorique insuffisant pour "${product.name}" (shop=${data.shopId}, disponible=${product.stockQty}, vendu=${newTotalQty}) — vente autorisée en caisse.`,
+              `⚠️ Stock théorique insuffisant pour "${check.name}" (shop=${data.shopId}, disponible=${check.available}, vendu=${check.requested}) — vente autorisée en caisse.`,
             );
           }
         }
@@ -190,35 +217,70 @@ export class PrismaSaleRepository implements ISaleRepository {
           include: { items: true, payments: true },
         });
 
-        // 5. Update stock + create movements (suivi séquentiel du stockBefore si même produit sur plusieurs lignes)
+        // 5. Update stock + create movements (si le produit est un pack/kit, décrémente ses composants unitaires)
         const runningStockMap = new Map<string, number>();
         for (const p of productList) {
           runningStockMap.set(p.id, Number(p.stockQty));
+          for (const comp of p.components ?? []) {
+            if (!runningStockMap.has(comp.componentId)) {
+              runningStockMap.set(comp.componentId, Number(comp.component.stockQty));
+            }
+          }
         }
 
         for (const item of preparedItems) {
-          const stockBefore = runningStockMap.get(item.productId) ?? 0;
-          const stockAfter = stockBefore - item.quantity;
-          runningStockMap.set(item.productId, stockAfter);
+          const product = productMap.get(item.productId);
+          if (product && product.components && product.components.length > 0) {
+            for (const comp of product.components) {
+              const deductQty = item.quantity * Number(comp.quantity);
+              const stockBefore = runningStockMap.get(comp.componentId) ?? 0;
+              const stockAfter = stockBefore - deductQty;
+              runningStockMap.set(comp.componentId, stockAfter);
 
-          await Promise.all([
-            tx.product.update({
-              where: { id: item.productId },
-              data: { stockQty: { decrement: item.quantity } },
-            }),
-            tx.stockMovement.create({
-              data: {
-                productId: item.productId,
-                shopId: data.shopId,
-                userId: data.userId,
-                reason: StockMovementReason.SALE,
-                quantity: -item.quantity,
-                stockBefore,
-                stockAfter,
-                saleId: sale.id,
-              },
-            }),
-          ]);
+              await Promise.all([
+                tx.product.update({
+                  where: { id: comp.componentId },
+                  data: { stockQty: { decrement: deductQty } },
+                }),
+                tx.stockMovement.create({
+                  data: {
+                    productId: comp.componentId,
+                    shopId: data.shopId,
+                    userId: data.userId,
+                    reason: StockMovementReason.SALE,
+                    quantity: -deductQty,
+                    stockBefore,
+                    stockAfter,
+                    saleId: sale.id,
+                    notes: `Vente pack/kit : ${item.quantity} × ${item.productName}`,
+                  },
+                }),
+              ]);
+            }
+          } else {
+            const stockBefore = runningStockMap.get(item.productId) ?? 0;
+            const stockAfter = stockBefore - item.quantity;
+            runningStockMap.set(item.productId, stockAfter);
+
+            await Promise.all([
+              tx.product.update({
+                where: { id: item.productId },
+                data: { stockQty: { decrement: item.quantity } },
+              }),
+              tx.stockMovement.create({
+                data: {
+                  productId: item.productId,
+                  shopId: data.shopId,
+                  userId: data.userId,
+                  reason: StockMovementReason.SALE,
+                  quantity: -item.quantity,
+                  stockBefore,
+                  stockAfter,
+                  saleId: sale.id,
+                },
+              }),
+            ]);
+          }
         }
 
         // 6. Update customer debt if CREDIT payment or partial payment
@@ -274,41 +336,88 @@ export class PrismaSaleRepository implements ISaleRepository {
           include: { items: true, payments: true },
         });
 
-        // Restitution du stock (suivi séquentiel du stockBefore si même produit sur plusieurs lignes)
+        // Restitution du stock (si pack/kit, restitue les composants unitaires)
         const voidProductIds = [...new Set(sale.items.map((i) => i.productId))];
         const voidProducts = await tx.product.findMany({
           where: { id: { in: voidProductIds } },
-          select: { id: true, stockQty: true },
+          select: {
+            id: true,
+            stockQty: true,
+            components: {
+              include: {
+                component: { select: { id: true, stockQty: true } },
+              },
+            },
+          },
         });
-        const runningVoidStock = new Map<string, number>(
-          voidProducts.map((p) => [p.id, Number(p.stockQty)]),
-        );
+        type VProd = (typeof voidProducts)[0];
+        const voidProductMap = new Map<string, VProd>(voidProducts.map((p) => [p.id, p]));
+        const runningVoidStock = new Map<string, number>();
+        for (const p of voidProducts) {
+          runningVoidStock.set(p.id, Number(p.stockQty));
+          for (const comp of p.components ?? []) {
+            if (!runningVoidStock.has(comp.componentId)) {
+              runningVoidStock.set(comp.componentId, Number(comp.component.stockQty));
+            }
+          }
+        }
 
         for (const item of sale.items) {
-          const stockBefore = runningVoidStock.get(item.productId) ?? 0;
           const qty = Number(item.quantity);
-          const stockAfter = stockBefore + qty;
-          runningVoidStock.set(item.productId, stockAfter);
+          const prod = voidProductMap.get(item.productId);
 
-          await Promise.all([
-            tx.product.update({
-              where: { id: item.productId },
-              data: { stockQty: { increment: qty } },
-            }),
-            tx.stockMovement.create({
-              data: {
-                productId: item.productId,
-                shopId: sale.shopId,
-                userId,
-                reason: StockMovementReason.RETURN_IN,
-                quantity: qty,
-                stockBefore,
-                stockAfter,
-                saleId: sale.id,
-                notes: `Annulation vente ${sale.receiptNumber}`,
-              },
-            }),
-          ]);
+          if (prod && prod.components && prod.components.length > 0) {
+            for (const comp of prod.components) {
+              const returnQty = qty * Number(comp.quantity);
+              const stockBefore = runningVoidStock.get(comp.componentId) ?? 0;
+              const stockAfter = stockBefore + returnQty;
+              runningVoidStock.set(comp.componentId, stockAfter);
+
+              await Promise.all([
+                tx.product.update({
+                  where: { id: comp.componentId },
+                  data: { stockQty: { increment: returnQty } },
+                }),
+                tx.stockMovement.create({
+                  data: {
+                    productId: comp.componentId,
+                    shopId: sale.shopId,
+                    userId,
+                    reason: StockMovementReason.RETURN_IN,
+                    quantity: returnQty,
+                    stockBefore,
+                    stockAfter,
+                    saleId: sale.id,
+                    notes: `Annulation vente ${sale.receiptNumber} (pack/kit ${item.productName})`,
+                  },
+                }),
+              ]);
+            }
+          } else {
+            const stockBefore = runningVoidStock.get(item.productId) ?? 0;
+            const stockAfter = stockBefore + qty;
+            runningVoidStock.set(item.productId, stockAfter);
+
+            await Promise.all([
+              tx.product.update({
+                where: { id: item.productId },
+                data: { stockQty: { increment: qty } },
+              }),
+              tx.stockMovement.create({
+                data: {
+                  productId: item.productId,
+                  shopId: sale.shopId,
+                  userId,
+                  reason: StockMovementReason.RETURN_IN,
+                  quantity: qty,
+                  stockBefore,
+                  stockAfter,
+                  saleId: sale.id,
+                  notes: `Annulation vente ${sale.receiptNumber}`,
+                },
+              }),
+            ]);
+          }
         }
 
         // Réduction de la dette client si paiement CREDIT ou reste impayé
@@ -491,41 +600,87 @@ export class PrismaSaleRepository implements ISaleRepository {
           include: { items: true, payments: true },
         });
 
-        // Restitution du stock si demandée (suivi séquentiel du stockBefore)
+        // Restitution du stock si demandée (si pack/kit, restitue les composants unitaires)
         if (dto.returnToStock) {
           const returnIds = [...new Set(lines.map((l) => l.productId))];
           const returnProducts = await tx.product.findMany({
             where: { id: { in: returnIds } },
-            select: { id: true, stockQty: true },
+            select: {
+              id: true,
+              stockQty: true,
+              components: {
+                include: {
+                  component: { select: { id: true, stockQty: true } },
+                },
+              },
+            },
           });
-          const runningReturnStock = new Map<string, number>(
-            returnProducts.map((p) => [p.id, Number(p.stockQty)]),
-          );
+          type RProd = (typeof returnProducts)[0];
+          const returnProductMap = new Map<string, RProd>(returnProducts.map((p) => [p.id, p]));
+          const runningReturnStock = new Map<string, number>();
+          for (const p of returnProducts) {
+            runningReturnStock.set(p.id, Number(p.stockQty));
+            for (const comp of p.components ?? []) {
+              if (!runningReturnStock.has(comp.componentId)) {
+                runningReturnStock.set(comp.componentId, Number(comp.component.stockQty));
+              }
+            }
+          }
 
           for (const l of lines) {
-            const stockBefore = runningReturnStock.get(l.productId) ?? 0;
-            const stockAfter = stockBefore + l.quantity;
-            runningReturnStock.set(l.productId, stockAfter);
+            const prod = returnProductMap.get(l.productId);
+            if (prod && prod.components && prod.components.length > 0) {
+              for (const comp of prod.components) {
+                const returnQty = l.quantity * Number(comp.quantity);
+                const stockBefore = runningReturnStock.get(comp.componentId) ?? 0;
+                const stockAfter = stockBefore + returnQty;
+                runningReturnStock.set(comp.componentId, stockAfter);
 
-            await Promise.all([
-              tx.product.update({
-                where: { id: l.productId },
-                data: { stockQty: { increment: l.quantity } },
-              }),
-              tx.stockMovement.create({
-                data: {
-                  productId:   l.productId,
-                  shopId:      originalSale.shopId,
-                  userId:      dto.userId,
-                  reason:      StockMovementReason.RETURN_IN,
-                  quantity:    l.quantity,
-                  stockBefore,
-                  stockAfter,
-                  saleId:      refundSale.id,
-                  notes:       `Retour produit - Remboursement ${originalSale.receiptNumber}`,
-                },
-              }),
-            ]);
+                await Promise.all([
+                  tx.product.update({
+                    where: { id: comp.componentId },
+                    data: { stockQty: { increment: returnQty } },
+                  }),
+                  tx.stockMovement.create({
+                    data: {
+                      productId:   comp.componentId,
+                      shopId:      originalSale.shopId,
+                      userId:      dto.userId,
+                      reason:      StockMovementReason.RETURN_IN,
+                      quantity:    returnQty,
+                      stockBefore,
+                      stockAfter,
+                      saleId:      refundSale.id,
+                      notes:       `Retour pack/kit (${l.productName}) - Remboursement ${originalSale.receiptNumber}`,
+                    },
+                  }),
+                ]);
+              }
+            } else {
+              const stockBefore = runningReturnStock.get(l.productId) ?? 0;
+              const stockAfter = stockBefore + l.quantity;
+              runningReturnStock.set(l.productId, stockAfter);
+
+              await Promise.all([
+                tx.product.update({
+                  where: { id: l.productId },
+                  data: { stockQty: { increment: l.quantity } },
+                }),
+                tx.stockMovement.create({
+                  data: {
+                    productId:   l.productId,
+                    shopId:      originalSale.shopId,
+                    userId:      dto.userId,
+                    reason:      StockMovementReason.RETURN_IN,
+                    quantity:    l.quantity,
+                    stockBefore,
+                    stockAfter,
+                    saleId:      refundSale.id,
+                    notes:       `Retour produit - Remboursement ${originalSale.receiptNumber}`,
+                  },
+                }),
+              ]);
+            }
           }
         }
 

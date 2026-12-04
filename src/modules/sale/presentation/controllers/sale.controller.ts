@@ -1,13 +1,15 @@
 import {
   Controller, Post, Body, Get, Param,
   Query, HttpCode, HttpStatus, NotFoundException,
-  UsePipes, ValidationPipe,
+  UsePipes, ValidationPipe, Logger,
 } from '@nestjs/common';
 import {
   ApiTags, ApiOperation, ApiResponse, ApiBearerAuth,
   ApiQuery, ApiParam, ApiBody,
 } from '@nestjs/swagger';
 import { CreateSaleUseCase }   from '../../application/usecases/create-sale.usecase.js';
+import { SendSaleReceiptEmailUseCase } from '../../application/usecases/send-sale-receipt-email.usecase.js';
+import { SendReceiptEmailDto } from '../../application/dtos/send-receipt-email.dto.js';
 import { FindSaleByIdUseCase } from '../../application/usecases/find-sale-by-id.usecase.js';
 import { FindAllSalesUseCase } from '../../application/usecases/find-all-sales.usecase.js';
 import { VoidSaleUseCase }     from '../../application/usecases/void-sale.usecase.js';
@@ -26,8 +28,11 @@ import {
 @ApiBearerAuth()
 @Controller('sales')
 export class SaleController {
+  private readonly logger = new Logger(SaleController.name);
+
   constructor(
     private readonly createUseCase:   CreateSaleUseCase,
+    private readonly sendReceiptUseCase: SendSaleReceiptEmailUseCase,
     private readonly findByIdUseCase: FindSaleByIdUseCase,
     private readonly findAllUseCase:  FindAllSalesUseCase,
     private readonly voidUseCase:     VoidSaleUseCase,
@@ -44,7 +49,38 @@ export class SaleController {
   @ApiResponse({ status: 400, description: 'Données invalides ou stock insuffisant.' })
   async create(@Body() dto: CreateSaleDto): Promise<SaleResponseDto> {
     const sale = await this.createUseCase.execute(dto);
+
+    // Envoi optionnel du reçu par email — non bloquant, n'impacte jamais la vente
+    if (dto.receiptEmail) {
+      this.sendReceiptUseCase
+        .execute(sale.getId(), dto.receiptEmail)
+        .catch((err) =>
+          this.logger.warn(`Reçu email non envoyé (${sale.getReceiptNumber()}) : ${err?.message ?? err}`),
+        );
+    }
+
     return toSaleResponseDto(sale);
+  }
+
+  // ── POST /sales/:id/send-receipt ──────────────────────────────
+
+  @Post(':id/send-receipt')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Envoyer le reçu de vente par email au client',
+    description:
+      "Utilise l'email fourni, sinon l'email du client rattaché à la vente. " +
+      'Indique le reste à payer pour les ventes partiellement payées / à crédit.',
+  })
+  @ApiParam({ name: 'id', description: 'UUID de la vente' })
+  @ApiBody({ type: SendReceiptEmailDto })
+  @ApiResponse({ status: 200, description: 'Reçu envoyé.' })
+  @ApiResponse({ status: 400, description: 'Aucune adresse email disponible.' })
+  @ApiResponse({ status: 404, description: 'Vente non trouvée.' })
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
+  async sendReceipt(@Param('id') id: string, @Body() dto: SendReceiptEmailDto) {
+    const { sentTo } = await this.sendReceiptUseCase.execute(id, dto.email);
+    return { message: `Reçu envoyé à ${sentTo}`, sentTo };
   }
 
   // ── GET /sales ────────────────────────────────────────────────

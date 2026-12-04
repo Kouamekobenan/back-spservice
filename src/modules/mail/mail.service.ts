@@ -30,12 +30,40 @@ export interface SaleReceiptMailOptions {
   totalAmount: number;
   paymentMethod: string;
   date: string;
+  /** Reste à payer (vente partiellement payée / à crédit) */
+  balanceDue?: number;
 }
+
+export interface QuoteMailOptions {
+  to: string;
+  customerName: string;
+  shopName: string;
+  shopPhone?: string | null;
+  quoteNumber: string;
+  totalAmount: number;
+  validUntil?: string | null;
+  message?: string | null;
+  pdf: Buffer;
+  filename: string;
+}
+
+export interface DebtReminderMailOptions {
+  to: string;
+  customerName: string;
+  shopName: string;
+  shopPhone?: string | null;
+  totalDebt: number;
+  lastPaymentDate?: string | null;
+  message?: string | null;
+}
+
+const fmtMoney = (n: number) => Math.round(Number(n) || 0).toLocaleString('fr-FR');
 
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
   constructor(private readonly mailer: MailerService) {}
+
   async sendWelcomeMail(options: WelcomeMailOptions): Promise<void> {
     try {
       await this.mailer.sendMail({
@@ -104,15 +132,69 @@ export class MailService {
           customerName: options.customerName,
           shopName: options.shopName,
           receiptNumber: options.receiptNumber,
-          items: options.items,
-          totalAmount: options.totalAmount.toLocaleString('fr-FR'),
+          items: options.items.map((i) => ({
+            name: i.name,
+            qty: i.qty,
+            unitPrice: fmtMoney(i.unitPrice),
+            total: fmtMoney(i.total),
+          })),
+          totalAmount: fmtMoney(options.totalAmount),
           paymentMethod: options.paymentMethod,
+          balanceDue: options.balanceDue && options.balanceDue > 0 ? fmtMoney(options.balanceDue) : '',
           date: options.date,
           year: new Date().getFullYear(),
         },
       });
     } catch (error) {
       this.logger.error(`Échec envoi reçu vente #${options.receiptNumber}`, error);
+      throw error;
+    }
+  }
+
+  async sendQuoteMail(options: QuoteMailOptions): Promise<void> {
+    try {
+      await this.mailer.sendMail({
+        to: options.to,
+        subject: `Devis ${options.quoteNumber} — ${options.shopName}`,
+        template: 'quote/quote',
+        context: {
+          customerName: options.customerName,
+          shopName: options.shopName,
+          shopPhone: options.shopPhone ?? '',
+          quoteNumber: options.quoteNumber,
+          totalAmount: fmtMoney(options.totalAmount),
+          validUntil: options.validUntil ?? '',
+          message: options.message ?? '',
+          year: new Date().getFullYear(),
+        },
+        attachments: [
+          { filename: options.filename, content: options.pdf, contentType: 'application/pdf' },
+        ],
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi devis ${options.quoteNumber} à ${options.to}`, error);
+      throw error;
+    }
+  }
+
+  async sendDebtReminder(options: DebtReminderMailOptions): Promise<void> {
+    try {
+      await this.mailer.sendMail({
+        to: options.to,
+        subject: `Rappel de paiement — ${options.shopName}`,
+        template: 'debt-reminder/debt-reminder',
+        context: {
+          customerName: options.customerName,
+          shopName: options.shopName,
+          shopPhone: options.shopPhone ?? '',
+          totalDebt: fmtMoney(options.totalDebt),
+          lastPaymentDate: options.lastPaymentDate ?? '',
+          message: options.message ?? '',
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi rappel crédit à ${options.to}`, error);
       throw error;
     }
   }

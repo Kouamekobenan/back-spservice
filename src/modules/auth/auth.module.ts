@@ -18,6 +18,8 @@ import { RefreshTokenUseCase } from './usecases/refresh-token';
 import { GenerateOfflineSessionUseCase } from './usecases/generate-offline-session.use-case';
 import { PinLoginUseCase } from './usecases/pin-login.use-case';
 import { MailModule } from '../mail/mail.module';
+import { RequestPasswordResetUseCase } from './usecases/request-password-reset.use-case';
+import { ResetPasswordUseCase } from './usecases/reset-password.use-case';
 
 @Module({
   imports: [
@@ -47,6 +49,8 @@ import { MailModule } from '../mail/mail.module';
     RefreshTokenUseCase,
     GenerateOfflineSessionUseCase,
     PinLoginUseCase,
+    RequestPasswordResetUseCase,
+    ResetPasswordUseCase,
     // OtpMapper,
 
     {

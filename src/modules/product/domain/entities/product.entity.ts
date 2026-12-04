@@ -1,3 +1,10 @@
+export interface ProductComponentSummary {
+  componentId: string;
+  componentName: string;
+  quantity: number;
+  componentStockQty: number;
+}
+
 export class Product {
   constructor(
     private readonly id: string,
@@ -20,6 +27,8 @@ export class Product {
     private readonly expiryDate: Date | null,
     private readonly createdAt: Date,
     private readonly updatedAt: Date,
+    private readonly isComposed: boolean = false,
+    private readonly components: ProductComponentSummary[] = [],
   ) {}
 
   getId(): string { return this.id; }
@@ -42,6 +51,8 @@ export class Product {
   getExpiryDate(): Date | null { return this.expiryDate; }
   getCreatedAt(): Date { return this.createdAt; }
   getUpdatedAt(): Date { return this.updatedAt; }
+  getIsComposed(): boolean { return this.isComposed; }
+  getComponents(): ProductComponentSummary[] { return this.components; }
 
   // Business Logic
   isLowStock(): boolean {

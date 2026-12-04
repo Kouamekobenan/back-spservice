@@ -322,19 +322,26 @@ model Customer {
 }
 
 model CreditPayment {
-  id         String        @id @default(uuid())
-  customerId String
-  customer   Customer      @relation(fields: [customerId], references: [id])
-  amount     Float         // ← Decimal @db.Decimal(12,2)
-  method     PaymentMethod
-  reference  String?
-  notes      String?
+  id            String        @id @default(uuid())
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  amount        Float         // ← Decimal @db.Decimal(12,2)
+  method        PaymentMethod
+  reference     String?
+  notes         String?
+  shopId        String?
+  cashSessionId String?
+  cashSession   CashSession?  @relation(fields: [cashSessionId], references: [id], onDelete: SetNull)
+  userId        String?
 
   syncStatus SyncStatus @default(SYNCED)
   localId    String?
 
   createdAt DateTime @default(now())
 
+  @@index([customerId])
+  @@index([cashSessionId])
+  @@index([shopId])
   @@map("credit_payments")
 }
 
@@ -351,6 +358,7 @@ model CashSession {
   closingBalance  Float?        // ← Decimal? @db.Decimal(12,2)
   expectedBalance Float?        // ← Decimal? @db.Decimal(12,2)
   difference      Float?        // ← Decimal? @db.Decimal(12,2)
+  creditPayments  CreditPayment[]
 
   openedAt DateTime  @default(now())
   closedAt DateTime?

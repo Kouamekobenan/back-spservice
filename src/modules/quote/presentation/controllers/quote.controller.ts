@@ -31,6 +31,8 @@ import { UpdateQuoteUseCase } from '../../application/usecases/update-quote.usec
 import { DeleteQuoteUseCase } from '../../application/usecases/delete-quote.usecase.js';
 import { ConvertQuoteToSaleUseCase } from '../../application/usecases/convert-quote-to-sale.usecase.js';
 import { GenerateQuotePdfUseCase } from '../../application/usecases/generate-quote-pdf.usecase.js';
+import { SendQuoteEmailUseCase } from '../../application/usecases/send-quote-email.usecase.js';
+import { SendQuoteEmailDto } from '../../application/dtos/send-quote-email.dto.js';
 import { CreateQuoteDto } from '../../application/dtos/create-quote.dto.js';
 import { UpdateQuoteDto } from '../../application/dtos/update-quote.dto.js';
 import { FilterQuoteDto } from '../../application/dtos/filter-quote.dto.js';
@@ -54,7 +56,27 @@ export class QuoteController {
     private readonly deleteUseCase: DeleteQuoteUseCase,
     private readonly convertToSaleUseCase: ConvertQuoteToSaleUseCase,
     private readonly generatePdfUseCase: GenerateQuotePdfUseCase,
+    private readonly sendEmailUseCase: SendQuoteEmailUseCase,
   ) {}
+
+  // ── POST /quotes/:id/send-email ───────────────────────────────
+
+  @Post(':id/send-email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Envoyer le devis par email au client (PDF en pièce jointe)',
+    description:
+      "Utilise l'email fourni, sinon celui du devis. Un devis DRAFT passe automatiquement au statut SENT.",
+  })
+  @ApiParam({ name: 'id', description: 'UUID du devis' })
+  @ApiBody({ type: SendQuoteEmailDto })
+  @ApiResponse({ status: 200, description: 'Devis envoyé.' })
+  @ApiResponse({ status: 400, description: 'Aucune adresse email disponible.' })
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
+  async sendEmail(@Param('id') id: string, @Body() dto: SendQuoteEmailDto) {
+    const { sentTo } = await this.sendEmailUseCase.execute(id, dto);
+    return { message: `Devis envoyé à ${sentTo}`, sentTo };
+  }
 
   // ── POST /quotes ──────────────────────────────────────────────
 

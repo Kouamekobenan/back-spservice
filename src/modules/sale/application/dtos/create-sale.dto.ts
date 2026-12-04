@@ -3,6 +3,7 @@ import { PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsEmail,
   IsEnum,
   IsNotEmpty,
   IsNumber,
@@ -98,4 +99,13 @@ export class CreateSaleDto {
   @IsString()
   @IsOptional()
   notes?: string;
+
+  @ApiProperty({
+    example: 'client@exemple.com',
+    required: false,
+    description: 'Si renseigné, le reçu est envoyé par email après la vente (sans bloquer la caisse).',
+  })
+  @IsEmail()
+  @IsOptional()
+  receiptEmail?: string;
 }

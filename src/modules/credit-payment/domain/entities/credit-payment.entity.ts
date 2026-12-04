@@ -12,6 +12,9 @@ export class CreditPayment {
     private readonly syncStatus: SyncStatus,
     private readonly localId: string | null,
     private readonly createdAt: Date,
+    private readonly shopId: string | null = null,
+    private readonly cashSessionId: string | null = null,
+    private readonly userId: string | null = null,
   ) {}
 
   getId(): string {
@@ -48,5 +51,17 @@ export class CreditPayment {
 
   getCreatedAt(): Date {
     return this.createdAt;
+  }
+
+  getShopId(): string | null {
+    return this.shopId;
+  }
+
+  getCashSessionId(): string | null {
+    return this.cashSessionId;
+  }
+
+  getUserId(): string | null {
+    return this.userId;
   }
 }

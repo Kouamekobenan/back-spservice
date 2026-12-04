@@ -138,7 +138,7 @@ export class ReportSchedulerService {
     try {
       const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
       const lowStockProducts = await this.prisma.product.findMany({
-        where: { shopId, isActive: true },
+        where: { shopId, isActive: true, components: { none: {} } },
         include: { unit: true },
       });
 

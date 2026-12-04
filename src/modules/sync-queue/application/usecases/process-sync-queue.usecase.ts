@@ -94,12 +94,22 @@ async function dispatchSyncItem(
           receiptNumber = `SP-${dateStr}-${(count + 1).toString().padStart(4, '0')}`;
         }
 
-        // 4. Résout chaque produit (par id ou localId) et enrichit les lignes de vente
+        // 4. Résout chaque produit (par id ou localId) avec ses composants (packs/kits)
         const enrichedItems = await Promise.all(
           (rawItems as Array<any>).map(async (it: any) => {
             const product = await tx.product.findFirst({
               where: { OR: [{ id: it.productId }, { localId: it.productId }] },
-              select: { id: true, name: true, sku: true, stockQty: true },
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                stockQty: true,
+                components: {
+                  include: {
+                    component: { select: { id: true, stockQty: true } },
+                  },
+                },
+              },
             });
             if (!product) {
               throw new Error(`Produit "${it.productId}" introuvable pour la vente "${localId}"`);
@@ -121,6 +131,7 @@ async function dispatchSyncItem(
               discount,
               totalPrice,
               currentStockQty: Number(product.stockQty),
+              components: product.components ?? [],
             };
           }),
         );
@@ -182,7 +193,9 @@ async function dispatchSyncItem(
             localId,
             syncStatus: 'SYNCED',
             items: {
-              create: enrichedItems.map(({ currentStockQty: _s, ...itemProps }) => itemProps),
+              create: enrichedItems.map(
+                ({ currentStockQty: _s, components: _c, ...itemProps }) => itemProps,
+              ),
             },
             payments: {
               create: normalizedPayments,
@@ -191,47 +204,91 @@ async function dispatchSyncItem(
           select: { id: true },
         });
 
-        // 7. Mise à jour du stock et création des mouvements (si non déjà envoyés séparément)
+        // 7. Mise à jour du stock et création des mouvements (décompose les packs/kits si composants présents)
         const runningStock = new Map<string, number>();
         for (const it of enrichedItems) {
           if (!runningStock.has(it.productId)) {
             runningStock.set(it.productId, it.currentStockQty);
           }
+          for (const comp of it.components) {
+            if (!runningStock.has(comp.componentId)) {
+              runningStock.set(comp.componentId, Number(comp.component.stockQty));
+            }
+          }
         }
 
         for (const it of enrichedItems) {
-          const existingMovement = await tx.stockMovement.findFirst({
-            where: {
-              productId: it.productId,
-              OR: [{ saleId: created.id }, { saleId: localId }],
-            },
-            select: { id: true },
-          });
-
-          if (!existingMovement) {
-            const stockBefore = runningStock.get(it.productId) ?? 0;
-            const stockAfter = stockBefore - it.quantity;
-            runningStock.set(it.productId, stockAfter);
-
-            await Promise.all([
-              tx.product.update({
-                where: { id: it.productId },
-                data: { stockQty: { decrement: it.quantity } },
-              }),
-              tx.stockMovement.create({
-                data: {
-                  productId: it.productId,
-                  shopId: saleData['shopId'],
-                  userId: saleData['userId'],
-                  reason: StockMovementReason.SALE,
-                  quantity: -it.quantity,
-                  stockBefore,
-                  stockAfter,
-                  saleId: created.id,
-                  syncStatus: 'SYNCED',
+          if (it.components.length > 0) {
+            for (const comp of it.components) {
+              const existingMovement = await tx.stockMovement.findFirst({
+                where: {
+                  productId: comp.componentId,
+                  OR: [{ saleId: created.id }, { saleId: localId }],
                 },
-              }),
-            ]);
+                select: { id: true },
+              });
+              if (!existingMovement) {
+                const deductQty = it.quantity * Number(comp.quantity);
+                const stockBefore = runningStock.get(comp.componentId) ?? 0;
+                const stockAfter = stockBefore - deductQty;
+                runningStock.set(comp.componentId, stockAfter);
+
+                await Promise.all([
+                  tx.product.update({
+                    where: { id: comp.componentId },
+                    data: { stockQty: { decrement: deductQty } },
+                  }),
+                  tx.stockMovement.create({
+                    data: {
+                      productId: comp.componentId,
+                      shopId: saleData['shopId'],
+                      userId: saleData['userId'],
+                      reason: StockMovementReason.SALE,
+                      quantity: -deductQty,
+                      stockBefore,
+                      stockAfter,
+                      saleId: created.id,
+                      notes: `Vente pack/kit : ${it.quantity} × ${it.productName}`,
+                      syncStatus: 'SYNCED',
+                    },
+                  }),
+                ]);
+              }
+            }
+          } else {
+            const existingMovement = await tx.stockMovement.findFirst({
+              where: {
+                productId: it.productId,
+                OR: [{ saleId: created.id }, { saleId: localId }],
+              },
+              select: { id: true },
+            });
+
+            if (!existingMovement) {
+              const stockBefore = runningStock.get(it.productId) ?? 0;
+              const stockAfter = stockBefore - it.quantity;
+              runningStock.set(it.productId, stockAfter);
+
+              await Promise.all([
+                tx.product.update({
+                  where: { id: it.productId },
+                  data: { stockQty: { decrement: it.quantity } },
+                }),
+                tx.stockMovement.create({
+                  data: {
+                    productId: it.productId,
+                    shopId: saleData['shopId'],
+                    userId: saleData['userId'],
+                    reason: StockMovementReason.SALE,
+                    quantity: -it.quantity,
+                    stockBefore,
+                    stockAfter,
+                    saleId: created.id,
+                    syncStatus: 'SYNCED',
+                  },
+                }),
+              ]);
+            }
           }
         }
 
@@ -419,14 +476,27 @@ async function dispatchSyncItem(
           throw new Error(`Client "${rawPayload['customerId']}" introuvable pour CreditPayment "${localId}"`);
         }
 
+        // Résoudre cashSessionId si présent (UUID serveur ou localId)
+        let resolvedCashSessionId: string | null = rawPayload['cashSessionId'] ?? null;
+        if (resolvedCashSessionId) {
+          const directSession = await tx.cashSession.findFirst({
+            where: { OR: [{ id: resolvedCashSessionId }, { localId: resolvedCashSessionId }] },
+            select: { id: true },
+          });
+          resolvedCashSessionId = directSession ? directSession.id : null;
+        }
+
         const amount = Number(rawPayload['amount']);
-        const created = await tx.creditPayment.create({
+        const created = await (tx.creditPayment as any).create({
           data: {
             customerId: customer.id,
             amount,
             method: rawPayload['method'] as PaymentMethod,
             reference: rawPayload['reference'] ?? null,
             notes: rawPayload['notes'] ?? null,
+            shopId: rawPayload['shopId'] ?? null,
+            cashSessionId: resolvedCashSessionId,
+            userId: rawPayload['userId'] ?? null,
             localId,
             syncStatus: 'SYNCED',
           },
@@ -438,6 +508,35 @@ async function dispatchSyncItem(
           where: { id: customer.id },
           data: { totalDebt: newDebt },
         });
+
+        // Règlement FIFO des ventes PARTIALLY_PAID du client
+        const openSales = await tx.sale.findMany({
+          where: { customerId: customer.id, status: 'PARTIALLY_PAID' },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, totalAmount: true, paidAmount: true },
+        });
+
+        let remainingToApply = amount;
+        for (const sale of openSales) {
+          if (remainingToApply <= 0) break;
+          const total = Number(sale.totalAmount);
+          const paid = Number(sale.paidAmount);
+          const unpaid = Math.max(0, total - paid);
+          if (unpaid <= 0) {
+            await tx.sale.update({ where: { id: sale.id }, data: { status: 'COMPLETED' } });
+            continue;
+          }
+          const applied = Math.min(remainingToApply, unpaid);
+          const newPaid = paid + applied;
+          remainingToApply -= applied;
+          await tx.sale.update({
+            where: { id: sale.id },
+            data: {
+              paidAmount: newPaid,
+              status: newPaid >= total ? 'COMPLETED' : 'PARTIALLY_PAID',
+            },
+          });
+        }
 
         return created.id;
       }

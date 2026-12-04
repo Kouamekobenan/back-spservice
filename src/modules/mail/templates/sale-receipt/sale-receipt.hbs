@@ -66,6 +66,11 @@
       <div class="payment">
         Paiement : <strong>{{paymentMethod}}</strong>
       </div>
+      {{#if balanceDue}}
+      <div class="payment" style="background:#fff3e0;color:#e65100;">
+        Reste à payer : <strong>{{balanceDue}} FCFA</strong>
+      </div>
+      {{/if}}
       <p style="margin-top:24px;font-size:13px;color:#888;">Merci pour votre achat. Ce reçu fait foi de votre transaction.</p>
     </div>
     <div class="footer">

@@ -140,34 +140,89 @@ export class PrismaPurchaseOrderRepository implements IPurchaseOrderRepository {
             },
           });
 
-          // 2. Update Product stock & expiryDate
-          const productUpdateData: any = {
-            stockQty: { increment: receivedItem.quantityReceived },
-            buyingPrice: originalItem.unitCost, // Update buying price to last cost
-          };
-          if (effectiveExpiryDate) {
-            productUpdateData.expiryDate = effectiveExpiryDate;
-          }
-
-          const product = await tx.product.update({
+          // 2. Vérifier si le produit reçu est un pack/kit composé d'unités
+          const parentProduct = await tx.product.findUnique({
             where: { id: receivedItem.productId },
-            data: productUpdateData,
-          });
-
-          // 3. Create Stock Movement
-          await tx.stockMovement.create({
-            data: {
-              productId: receivedItem.productId,
-              shopId: order.shopId,
-              userId: userId,
-              reason: StockMovementReason.PURCHASE,
-              quantity: receivedItem.quantityReceived,
-              stockBefore: Number(product.stockQty) - receivedItem.quantityReceived,
-              stockAfter: Number(product.stockQty),
-              purchaseOrderId: order.id,
-              notes: `Réception bon de commande ${order.orderNumber}`,
+            include: {
+              components: {
+                include: { component: true },
+              },
             },
           });
+
+          if (parentProduct && parentProduct.components.length > 0) {
+            // Met à jour le prix d'achat du pack (sans stocker d'unités virtuelles sur le pack)
+            await tx.product.update({
+              where: { id: parentProduct.id },
+              data: {
+                buyingPrice: originalItem.unitCost,
+                ...(effectiveExpiryDate ? { expiryDate: effectiveExpiryDate } : {}),
+              },
+            });
+
+            // Crédite le stock réel sur chaque composant unitaire (ex: 5 packs × 10 = +50 bidons)
+            const isSinglePack = parentProduct.components.length === 1;
+            for (const comp of parentProduct.components) {
+              const unitCount = Number(comp.quantity);
+              const addedQty = receivedItem.quantityReceived * unitCount;
+              const compUpdateData: any = {
+                stockQty: { increment: addedQty },
+              };
+              if (isSinglePack && unitCount > 0) {
+                compUpdateData.buyingPrice = Number(originalItem.unitCost) / unitCount;
+              }
+              if (effectiveExpiryDate) {
+                compUpdateData.expiryDate = effectiveExpiryDate;
+              }
+
+              const updatedComp = await tx.product.update({
+                where: { id: comp.componentId },
+                data: compUpdateData,
+              });
+
+              await tx.stockMovement.create({
+                data: {
+                  productId: comp.componentId,
+                  shopId: order.shopId,
+                  userId: userId,
+                  reason: StockMovementReason.PURCHASE,
+                  quantity: addedQty,
+                  stockBefore: Number(updatedComp.stockQty) - addedQty,
+                  stockAfter: Number(updatedComp.stockQty),
+                  purchaseOrderId: order.id,
+                  notes: `Réception pack ${order.orderNumber} (${receivedItem.quantityReceived} × ${parentProduct.name})`,
+                },
+              });
+            }
+          } else {
+            // Produit simple : mise à jour directe du stock
+            const productUpdateData: any = {
+              stockQty: { increment: receivedItem.quantityReceived },
+              buyingPrice: originalItem.unitCost, // Update buying price to last cost
+            };
+            if (effectiveExpiryDate) {
+              productUpdateData.expiryDate = effectiveExpiryDate;
+            }
+
+            const product = await tx.product.update({
+              where: { id: receivedItem.productId },
+              data: productUpdateData,
+            });
+
+            await tx.stockMovement.create({
+              data: {
+                productId: receivedItem.productId,
+                shopId: order.shopId,
+                userId: userId,
+                reason: StockMovementReason.PURCHASE,
+                quantity: receivedItem.quantityReceived,
+                stockBefore: Number(product.stockQty) - receivedItem.quantityReceived,
+                stockAfter: Number(product.stockQty),
+                purchaseOrderId: order.id,
+                notes: `Réception bon de commande ${order.orderNumber}`,
+              },
+            });
+          }
         }
 
         // Crée automatiquement une dépense pour les articles reçus

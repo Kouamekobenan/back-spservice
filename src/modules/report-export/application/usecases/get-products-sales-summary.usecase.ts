@@ -34,7 +34,7 @@ export class GetProductsSalesSummaryUseCase {
       where: {
         sale: {
           shopId: query.shopId,
-          status: SaleStatus.COMPLETED,
+          status: { in: [SaleStatus.COMPLETED, SaleStatus.PARTIALLY_PAID] },
           createdAt: {
             gte: from,
             lte: to,

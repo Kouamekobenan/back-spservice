@@ -14,6 +14,12 @@ import { MailService } from './mail.service';
           host: config.get<string>('MAIL_HOST'),
           port: parseInt(config.get<string>('MAIL_PORT') ?? '2525', 10),
           secure: config.get<string>('MAIL_SECURE') === 'true',
+          // Brevo (587) : STARTTLS obligatoire + timeouts pour ne pas bloquer
+          // les CRON si le port SMTP est filtré par l'hébergeur.
+          requireTLS: config.get<string>('MAIL_SECURE') !== 'true',
+          connectionTimeout: 10_000,
+          greetingTimeout: 10_000,
+          socketTimeout: 20_000,
           auth: {
             user: config.get<string>('MAIL_USER'),
             pass: config.get<string>('MAIL_PASS'),

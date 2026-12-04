@@ -58,11 +58,14 @@ export class ReportDataService {
 
     const [sales, expenses, products] = await Promise.all([
       this.prisma.sale.findMany({
-        where: { shopId, createdAt: { gte: startOfDay, lt: endOfDay }, status: 'COMPLETED' },
+        where: { shopId, createdAt: { gte: startOfDay, lt: endOfDay }, status: { in: ['COMPLETED', 'PARTIALLY_PAID'] } },
         include: { items: { include: { product: true } }, payments: true },
       }),
       this.prisma.expense.findMany({ where: { shopId, date: { gte: startOfDay, lt: endOfDay } } }),
-      this.prisma.product.findMany({ where: { shopId, isActive: true }, include: { unit: true } }),
+      this.prisma.product.findMany({
+        where: { shopId, isActive: true, components: { none: {} } },
+        include: { unit: true },
+      }),
     ]);
 
     const totalRevenue = sales.reduce((s, sale) => s + Number(sale.totalAmount), 0);
@@ -136,11 +139,11 @@ export class ReportDataService {
 
     const [thisWeekSales, lastWeekSales, thisWeekExpenses, lastWeekExpenses] = await Promise.all([
       this.prisma.sale.findMany({
-        where: { shopId, createdAt: { gte: startOfThisWeek, lt: endOfThisWeek }, status: 'COMPLETED' },
+        where: { shopId, createdAt: { gte: startOfThisWeek, lt: endOfThisWeek }, status: { in: ['COMPLETED', 'PARTIALLY_PAID'] } },
         include: { items: { include: { product: true } } },
       }),
       this.prisma.sale.findMany({
-        where: { shopId, createdAt: { gte: startOfLastWeek, lt: startOfThisWeek }, status: 'COMPLETED' },
+        where: { shopId, createdAt: { gte: startOfLastWeek, lt: startOfThisWeek }, status: { in: ['COMPLETED', 'PARTIALLY_PAID'] } },
         include: { items: { include: { product: true } } },
       }),
       this.prisma.expense.findMany({ where: { shopId, date: { gte: startOfThisWeek, lt: endOfThisWeek } } }),
@@ -218,11 +221,11 @@ export class ReportDataService {
 
     const [thisMonthSales, lastMonthSales, thisMonthExpenses, lastMonthExpenses] = await Promise.all([
       this.prisma.sale.findMany({
-        where: { shopId, createdAt: { gte: startOfThisMonth, lt: startOfNextMonth }, status: 'COMPLETED' },
+        where: { shopId, createdAt: { gte: startOfThisMonth, lt: startOfNextMonth }, status: { in: ['COMPLETED', 'PARTIALLY_PAID'] } },
         include: { items: { include: { product: { include: { category: true } } } } },
       }),
       this.prisma.sale.findMany({
-        where: { shopId, createdAt: { gte: startOfLastMonth, lt: startOfThisMonth }, status: 'COMPLETED' },
+        where: { shopId, createdAt: { gte: startOfLastMonth, lt: startOfThisMonth }, status: { in: ['COMPLETED', 'PARTIALLY_PAID'] } },
         include: { items: { include: { product: true } } },
       }),
       this.prisma.expense.findMany({ where: { shopId, date: { gte: startOfThisMonth, lt: startOfNextMonth } } }),

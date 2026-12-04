@@ -16,7 +16,7 @@ export class CreditPaymentMapper {
     };
   }
 
-  toApplication(paymentData: CreditPaymentPrisma): CreditPayment {
+  toApplication(paymentData: CreditPaymentPrisma & { shopId?: string | null; cashSessionId?: string | null; userId?: string | null }): CreditPayment {
     return new CreditPayment(
       paymentData.id,
       paymentData.customerId,
@@ -27,6 +27,9 @@ export class CreditPaymentMapper {
       paymentData.syncStatus,
       paymentData.localId,
       paymentData.createdAt,
+      paymentData.shopId ?? null,
+      paymentData.cashSessionId ?? null,
+      paymentData.userId ?? null,
     );
   }
 }

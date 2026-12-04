@@ -138,6 +138,18 @@ export class PrismaCashSessionRepository implements ICashSessionRepository {
       return sum + cashOut;
     }, 0);
 
-    return Number(session.openingBalance) + totalCashIn - totalCashRefunded;
+    // 3. Règlements de dettes clients encaissés en espèces (CASH) durant cette session
+    const cashCreditPayments = await (this.prisma.creditPayment as any).aggregate({
+      where: {
+        cashSessionId: sessionId,
+        method: 'CASH',
+      },
+      _sum: { amount: true },
+    });
+    const totalCreditCashIn = cashCreditPayments._sum?.amount
+      ? Number(cashCreditPayments._sum.amount)
+      : 0;
+
+    return Number(session.openingBalance) + totalCashIn + totalCreditCashIn - totalCashRefunded;
   }
 }

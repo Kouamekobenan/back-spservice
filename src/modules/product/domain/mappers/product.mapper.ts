@@ -45,17 +45,49 @@ export class ProductMapper {
     return persistenceData;
   }
 
-  toDomain(prismaData: ProductPrisma): Product {
+  toDomain(prismaData: ProductPrisma & { components?: Array<{ componentId: string; quantity: any; component?: { id: string; name: string; stockQty: any; buyingPrice: any } }> }): Product {
+    const rawComponents = prismaData.components ?? [];
+    const isComposed = rawComponents.length > 0;
+
+    let effectiveStockQty = Number(prismaData.stockQty);
+    let effectiveBuyingPrice = Number(prismaData.buyingPrice);
+
+    const componentSummaries = rawComponents.map((c) => ({
+      componentId: c.componentId,
+      componentName: c.component?.name ?? '',
+      quantity: Number(c.quantity),
+      componentStockQty: c.component ? Number(c.component.stockQty) : 0,
+    }));
+
+    if (isComposed) {
+      // Stock dynamique d'un pack/kit = nombre de packs complets fabricables depuis le stock des composants
+      const possiblePacks = rawComponents.map((c) => {
+        const req = Number(c.quantity);
+        if (req <= 0) return 0;
+        const avail = c.component ? Number(c.component.stockQty) : 0;
+        return Math.floor(avail / req);
+      });
+      effectiveStockQty = Math.max(0, Math.min(...possiblePacks));
+
+      // Si le prix d'achat du pack n'a pas été renseigné, on le déduit de ses composants
+      if (effectiveBuyingPrice === 0) {
+        effectiveBuyingPrice = rawComponents.reduce((sum, c) => {
+          const compBuying = c.component ? Number(c.component.buyingPrice) : 0;
+          return sum + Number(c.quantity) * compBuying;
+        }, 0);
+      }
+    }
+
     return new Product(
       prismaData.id,
       prismaData.name,
       prismaData.barcode,
       prismaData.sku,
       prismaData.description,
-      Number(prismaData.buyingPrice),
+      effectiveBuyingPrice,
       Number(prismaData.sellingPrice),
       prismaData.wholeSalePrice ? Number(prismaData.wholeSalePrice) : null,
-      Number(prismaData.stockQty),
+      effectiveStockQty,
       Number(prismaData.minStockQty),
       prismaData.maxStockQty ? Number(prismaData.maxStockQty) : null,
       prismaData.hasBatchTracking,
@@ -67,6 +99,8 @@ export class ProductMapper {
       (prismaData as any).expiryDate ? new Date((prismaData as any).expiryDate) : null,
       prismaData.createdAt,
       prismaData.updatedAt,
+      isComposed,
+      componentSummaries,
     );
   }
   toUpdatePersistence(data: UpdateProductDto): Prisma.ProductUpdateInput {

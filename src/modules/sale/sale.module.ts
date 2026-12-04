@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { SaleController } from './presentation/controllers/sale.controller.js';
 import { CreateSaleUseCase }   from './application/usecases/create-sale.usecase.js';
+import { SendSaleReceiptEmailUseCase } from './application/usecases/send-sale-receipt-email.usecase.js';
+import { MailModule } from '../mail/mail.module.js';
 import { FindSaleByIdUseCase } from './application/usecases/find-sale-by-id.usecase.js';
 import { FindAllSalesUseCase } from './application/usecases/find-all-sales.usecase.js';
 import { VoidSaleUseCase }     from './application/usecases/void-sale.usecase.js';
@@ -10,11 +12,13 @@ import { SaleMapper } from './domain/mappers/sale.mapper.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 
 @Module({
+  imports: [MailModule],
   controllers: [SaleController],
   providers: [
     PrismaService,
     SaleMapper,
     CreateSaleUseCase,
+    SendSaleReceiptEmailUseCase,
     FindSaleByIdUseCase,
     FindAllSalesUseCase,
     VoidSaleUseCase,
@@ -24,6 +28,6 @@ import { PrismaService } from '../../prisma/prisma.service.js';
       useClass: PrismaSaleRepository,
     },
   ],
-  exports: [CreateSaleUseCase, FindSaleByIdUseCase, FindAllSalesUseCase, VoidSaleUseCase, RefundSaleUseCase],
+  exports: [CreateSaleUseCase, SendSaleReceiptEmailUseCase, FindSaleByIdUseCase, FindAllSalesUseCase, VoidSaleUseCase, RefundSaleUseCase],
 })
 export class SaleModule {}

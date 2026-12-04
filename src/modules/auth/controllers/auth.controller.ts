@@ -34,6 +34,9 @@ import { UpdateUserUseCase } from '../users/application/usecases/update-user.use
 import { Public } from '../../../common/decorators/public.decorator';
 import { RefreshTokenUseCase } from '../usecases/refresh-token';
 import { MailService } from '../../mail/mail.service';
+import { RequestPasswordResetUseCase } from '../usecases/request-password-reset.use-case';
+import { ResetPasswordUseCase } from '../usecases/reset-password.use-case';
+import { ForgotPasswordDto, ResetPasswordDto } from '../dtos/password-reset.dto';
 // import { ResetPasswordDto } from '../../otp/application/dtos/resetPassword.dto';
 
 @ApiTags('Authentification')
@@ -52,7 +55,30 @@ export class AuthController {
     private readonly generateOfflineSessionUseCase: GenerateOfflineSessionUseCase,
     private readonly pinLoginUseCase: PinLoginUseCase,
     private readonly mailService: MailService,
+    private readonly requestPasswordResetUseCase: RequestPasswordResetUseCase,
+    private readonly resetPasswordUseCase: ResetPasswordUseCase,
   ) {}
+
+  @Public()
+  @Post('forgot-password')
+  @ApiOperation({
+    summary: 'Mot de passe oublié — envoie un lien de réinitialisation par email',
+    description:
+      "Réponse identique que l'email existe ou non. Limité à 3 demandes/heure par email. Lien valable 30 min, usage unique.",
+  })
+  @ApiBody({ type: ForgotPasswordDto })
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.requestPasswordResetUseCase.execute(dto.email);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @ApiOperation({ summary: 'Définir un nouveau mot de passe avec le jeton reçu par email' })
+  @ApiBody({ type: ResetPasswordDto })
+  @ApiResponse({ status: 400, description: 'Lien invalide ou expiré' })
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.resetPasswordUseCase.execute(dto.token, dto.newPassword);
+  }
 
   // ========================================
   // ROUTES PROTÉGÉES (nécessitent JWT)
@@ -252,7 +278,7 @@ export class AuthController {
 
   @Public()
   @Post('test-mail')
-  @ApiOperation({ summary: 'Tester la connexion Mailtrap (dev uniquement)' })
+  @ApiOperation({ summary: 'Tester la connexion SMTP (Brevo) — dev uniquement' })
   @ApiBody({
     schema: {
       type: 'object',

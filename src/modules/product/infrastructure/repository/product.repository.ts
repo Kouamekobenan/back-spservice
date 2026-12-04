@@ -16,6 +16,16 @@ import { PaginatedResponseRepository } from '../../../../common/types/response-r
 const isSQLite = () => process.env.DATABASE_PROVIDER === 'sqlite';
 const caseInsensitive = () => (isSQLite() ? {} : { mode: 'insensitive' as const });
 
+const COMPONENT_INCLUDE = {
+  components: {
+    include: {
+      component: {
+        select: { id: true, name: true, stockQty: true, buyingPrice: true },
+      },
+    },
+  },
+} as const;
+
 @Injectable()
 export class ProductRepository implements IProductRepository {
   private readonly logger = new Logger(ProductRepository.name);
@@ -40,6 +50,7 @@ export class ProductRepository implements IProductRepository {
     try {
       const product = await this.prisma.product.findUnique({
         where: { id },
+        include: COMPONENT_INCLUDE,
       });
       return product ? this.mapper.toDomain(product) : null;
     } catch (error) {
@@ -94,6 +105,7 @@ export class ProductRepository implements IProductRepository {
       const [products, total] = await Promise.all([
         this.prisma.product.findMany({
           where,
+          include: COMPONENT_INCLUDE,
           skip,
           take: limit,
           orderBy: { name: 'asc' },
@@ -157,6 +169,7 @@ export class ProductRepository implements IProductRepository {
     const cleanBarcode = barcode.trim();
     const product = await this.prisma.product.findFirst({
       where: { barcode: cleanBarcode, shopId, isActive: true },
+      include: COMPONENT_INCLUDE,
     });
     return product ? this.mapper.toDomain(product) : null;
   }
@@ -171,13 +184,17 @@ export class ProductRepository implements IProductRepository {
       ],
     };
     if (shopId) where.shopId = shopId;
-    const product = await this.prisma.product.findFirst({ where });
+    const product = await this.prisma.product.findFirst({
+      where,
+      include: COMPONENT_INCLUDE,
+    });
     return product ? this.mapper.toDomain(product) : null;
   }
 
   async findBySku(sku: string, shopId: string): Promise<Product | null> {
     const product = await this.prisma.product.findFirst({
       where: { sku, shopId },
+      include: COMPONENT_INCLUDE,
     });
     return product ? this.mapper.toDomain(product) : null;
   }
@@ -186,6 +203,8 @@ export class ProductRepository implements IProductRepository {
     const products = await this.prisma.product.findMany({
       where: {
         shopId,
+        isActive: true,
+        components: { none: {} },
         stockQty: {
           lte: this.prisma.product.fields.minStockQty,
         },

@@ -19,8 +19,9 @@ export class InventoryDashboardRepository implements IInventoryDashboardReposito
   // ── Snapshot valeur stock ────────────────────────────────────────
 
   async getStockSnapshot(shopId: string): Promise<RawStockSnapshot> {
+    // Exclut les packs/kits composés (components: none) pour éviter tout double comptage de la valeur du stock
     const products = await this.prisma.product.findMany({
-      where: { shopId, isActive: true },
+      where: { shopId, isActive: true, components: { none: {} } },
       select: {
         stockQty: true,
         minStockQty: true,

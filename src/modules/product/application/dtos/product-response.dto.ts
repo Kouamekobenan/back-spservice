@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Product } from '../../domain/entities/product.entity.js';
+import { Product, ProductComponentSummary } from '../../domain/entities/product.entity.js';
 
 export class ProductResponseDto {
   @ApiProperty()
@@ -65,6 +65,12 @@ export class ProductResponseDto {
   @ApiProperty()
   isExpiringSoon: boolean;
 
+  @ApiProperty({ description: 'True si le produit est un pack/kit composé d\'autres produits' })
+  isComposed: boolean;
+
+  @ApiProperty({ required: false, description: 'Composition du pack/kit (si isComposed = true)' })
+  components: ProductComponentSummary[];
+
   @ApiProperty()
   createdAt: Date;
 
@@ -94,6 +100,8 @@ export class ProductResponseDto {
     dto.expiryDate = product.getExpiryDate();
     dto.isExpired = product.isExpired();
     dto.isExpiringSoon = product.isExpiringSoon(30);
+    dto.isComposed = product.getIsComposed();
+    dto.components = product.getComponents();
     dto.createdAt = product.getCreatedAt();
     dto.updatedAt = product.getUpdatedAt();
     return dto;

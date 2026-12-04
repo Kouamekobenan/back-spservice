@@ -4,11 +4,11 @@ import { PaymentMethod } from '@prisma/client';
 
 export class CreateCreditPaymentDto {
   @ApiProperty({ 
-    description: 'ID du client qui effectue le paiement',
+    description: 'ID du client qui effectue le paiement (UUID serveur ou localId hors-ligne)',
     example: '550e8400-e29b-41d4-a716-446655440000'
   })
   @IsNotEmpty()
-  @IsUUID()
+  @IsString()
   customerId: string;
 
   @ApiProperty({ 
@@ -45,6 +45,30 @@ export class CreateCreditPaymentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({
+    description: 'ID de la boutique où le versement est encaissé',
+    example: 'shop-uuid',
+  })
+  @IsOptional()
+  @IsString()
+  shopId?: string;
+
+  @ApiPropertyOptional({
+    description: 'ID de la session de caisse active (UUID ou localId) pour comptabiliser les espèces en caisse',
+    example: 'session-uuid',
+  })
+  @IsOptional()
+  @IsString()
+  cashSessionId?: string;
+
+  @ApiPropertyOptional({
+    description: 'ID du caissier ayant encaissé le versement',
+    example: 'user-uuid',
+  })
+  @IsOptional()
+  @IsString()
+  userId?: string;
 
   @ApiPropertyOptional({ 
     description: 'ID local pour synchronisation offline',
