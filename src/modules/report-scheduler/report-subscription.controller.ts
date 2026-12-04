@@ -94,7 +94,6 @@ export class ReportSubscriptionController {
   @ApiOperation({ summary: 'Envoyer immédiatement le rapport (test / re-send)' })
   @ApiParam({ name: 'id', description: 'ID de l\'abonnement' })
   async sendNow(@Param('id') id: string) {
-    await this.scheduler.sendReportNow(id);
-    return { message: 'Rapport envoyé avec succès.' };
+    return this.scheduler.sendReportNow(id);
   }
 }

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReportDataService } from './report-data.service';
@@ -83,7 +83,7 @@ export class ReportSchedulerService {
 
   // ─── Méthodes privées : envoi pour UN seul abonnement ─────────────
 
-  private async sendOneDailyReport(subId: string, shopId: string, email: string): Promise<boolean> {
+  private async sendOneDailyReport(subId: string, shopId: string, email: string, rethrow = false): Promise<boolean> {
     try {
       const data = await this.reportData.getDailyReport(shopId);
       await this.mailService.sendReportMail({
@@ -94,13 +94,14 @@ export class ReportSchedulerService {
       });
       await this.prisma.reportSubscription.update({ where: { id: subId }, data: { lastSentAt: new Date() } });
       return true;
-    } catch (err) {
+    } catch (err: any) {
       this.logger.error(`[CRON] Échec rapport journalier shopId=${shopId} → ${email}`, err);
+      if (rethrow) throw new InternalServerErrorException(`Échec envoi email : ${err?.message ?? err}`);
       return false;
     }
   }
 
-  private async sendOneWeeklyReport(subId: string, shopId: string, email: string): Promise<boolean> {
+  private async sendOneWeeklyReport(subId: string, shopId: string, email: string, rethrow = false): Promise<boolean> {
     try {
       const data = await this.reportData.getWeeklyReport(shopId);
       await this.mailService.sendReportMail({
@@ -111,13 +112,14 @@ export class ReportSchedulerService {
       });
       await this.prisma.reportSubscription.update({ where: { id: subId }, data: { lastSentAt: new Date() } });
       return true;
-    } catch (err) {
+    } catch (err: any) {
       this.logger.error(`[CRON] Échec rapport hebdo shopId=${shopId} → ${email}`, err);
+      if (rethrow) throw new InternalServerErrorException(`Échec envoi email : ${err?.message ?? err}`);
       return false;
     }
   }
 
-  private async sendOneMonthlyReport(subId: string, shopId: string, email: string): Promise<boolean> {
+  private async sendOneMonthlyReport(subId: string, shopId: string, email: string, rethrow = false): Promise<boolean> {
     try {
       const data = await this.reportData.getMonthlyReport(shopId);
       await this.mailService.sendReportMail({
@@ -128,13 +130,14 @@ export class ReportSchedulerService {
       });
       await this.prisma.reportSubscription.update({ where: { id: subId }, data: { lastSentAt: new Date() } });
       return true;
-    } catch (err) {
+    } catch (err: any) {
       this.logger.error(`[CRON] Échec rapport mensuel shopId=${shopId} → ${email}`, err);
+      if (rethrow) throw new InternalServerErrorException(`Échec envoi email : ${err?.message ?? err}`);
       return false;
     }
   }
 
-  private async sendOneLowStockAlert(shopId: string, email: string): Promise<boolean> {
+  private async sendOneLowStockAlert(shopId: string, email: string, rethrow = false): Promise<boolean> {
     try {
       const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
       const lowStockProducts = await this.prisma.product.findMany({
@@ -162,8 +165,9 @@ export class ReportSchedulerService {
       });
       this.logger.log(`[CRON] Alerte stock bas envoyée → ${email} (${alerts.length} produit(s))`);
       return true;
-    } catch (err) {
+    } catch (err: any) {
       this.logger.error(`[CRON] Échec alerte stock bas shopId=${shopId} → ${email}`, err);
+      if (rethrow) throw new InternalServerErrorException(`Échec envoi email : ${err?.message ?? err}`);
       return false;
     }
   }
@@ -178,16 +182,16 @@ export class ReportSchedulerService {
     let sent = false;
     switch (sub.reportType) {
       case 'DAILY':
-        sent = await this.sendOneDailyReport(sub.id, sub.shopId, sub.email);
+        sent = await this.sendOneDailyReport(sub.id, sub.shopId, sub.email, true);
         break;
       case 'WEEKLY':
-        sent = await this.sendOneWeeklyReport(sub.id, sub.shopId, sub.email);
+        sent = await this.sendOneWeeklyReport(sub.id, sub.shopId, sub.email, true);
         break;
       case 'MONTHLY':
-        sent = await this.sendOneMonthlyReport(sub.id, sub.shopId, sub.email);
+        sent = await this.sendOneMonthlyReport(sub.id, sub.shopId, sub.email, true);
         break;
       case 'LOW_STOCK':
-        sent = await this.sendOneLowStockAlert(sub.shopId, sub.email);
+        sent = await this.sendOneLowStockAlert(sub.shopId, sub.email, true);
         if (sent) await this.prisma.reportSubscription.update({ where: { id: sub.id }, data: { lastSentAt: new Date() } });
         break;
     }
@@ -196,7 +200,7 @@ export class ReportSchedulerService {
       sent,
       message: sent
         ? `Rapport ${sub.reportType} envoyé à ${sub.email} pour ${sub.shop.name}`
-        : `Aucun envoi — pas de données (stock suffisant ou données vides)`,
+        : `Aucun envoi — pas d'alerte stock bas actuellement (tous les stocks sont suffisants).`,
     };
   }
 }

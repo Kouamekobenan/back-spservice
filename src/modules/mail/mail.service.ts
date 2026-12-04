@@ -1,5 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MailerService } from '@nestjs-modules/mailer';
+import * as Handlebars from 'handlebars';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 export interface WelcomeMailOptions {
   to: string;
@@ -57,16 +60,111 @@ export interface DebtReminderMailOptions {
   message?: string | null;
 }
 
+interface InternalMailPayload {
+  to: string;
+  subject: string;
+  template: string;
+  context: Record<string, any>;
+  attachments?: Array<{ filename: string; content: Buffer; contentType: string }>;
+}
+
 const fmtMoney = (n: number) => Math.round(Number(n) || 0).toLocaleString('fr-FR');
+
+// Instance Handlebars dédiée pour l'envoi via l'API HTTP Brevo (port 443)
+const hbs = Handlebars.create();
+hbs.registerHelper('gt', (a: number, b: number) => a > b);
+hbs.registerHelper('lt', (a: number, b: number) => a < b);
+hbs.registerHelper('gte', (a: number, b: number) => a >= b);
+hbs.registerHelper('lte', (a: number, b: number) => a <= b);
+hbs.registerHelper('eq', (a: any, b: any) => a === b);
+
+function parseFromHeader(rawFrom?: string): { name?: string; email: string } {
+  const cleaned = (rawFrom ?? '').trim().replace(/^["']|["']$/g, '');
+  const match = cleaned.match(/^(.*)<([^>]+)>$/);
+  if (match) {
+    const name = match[1].trim().replace(/^["']|["']$/g, '');
+    const email = match[2].trim();
+    return name ? { name, email } : { email };
+  }
+  return { email: cleaned };
+}
 
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
+  private readonly templateCache = new Map<string, Handlebars.TemplateDelegate>();
+
   constructor(private readonly mailer: MailerService) {}
+
+  private renderTemplate(templateName: string, context: Record<string, any>): string {
+    let compiled = this.templateCache.get(templateName);
+    if (!compiled) {
+      const filePath = join(__dirname, 'templates', `${templateName}.hbs`);
+      const source = readFileSync(filePath, 'utf-8');
+      compiled = hbs.compile(source);
+      this.templateCache.set(templateName, compiled);
+    }
+    return compiled(context);
+  }
+
+  /**
+   * Envoie le mail via l'API HTTP Brevo (port 443, jamais bloqué par Render)
+   * si BREVO_API_KEY est configurée, sinon bascule automatiquement sur SMTP (nodemailer).
+   */
+  private async deliver(payload: InternalMailPayload): Promise<void> {
+    const brevoApiKey = process.env.BREVO_API_KEY?.trim();
+
+    if (brevoApiKey) {
+      const htmlContent = this.renderTemplate(payload.template, payload.context);
+      const sender = parseFromHeader(process.env.MAIL_FROM);
+      if (!sender.email) {
+        throw new Error('MAIL_FROM est manquant pour envoyer via l\'API Brevo');
+      }
+
+      const body: Record<string, any> = {
+        sender,
+        to: [{ email: payload.to }],
+        subject: payload.subject,
+        htmlContent,
+      };
+
+      if (payload.attachments?.length) {
+        body.attachment = payload.attachments.map((att) => ({
+          name: att.filename,
+          content: att.content.toString('base64'),
+        }));
+      }
+
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Brevo API error (${res.status}): ${errText}`);
+      }
+      return;
+    }
+
+    // Fallback SMTP classique (nodemailer)
+    await this.mailer.sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      template: payload.template,
+      context: payload.context,
+      ...(payload.attachments?.length ? { attachments: payload.attachments } : {}),
+    });
+  }
 
   async sendWelcomeMail(options: WelcomeMailOptions): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: `Bienvenue sur SP Service — ${options.shopName}`,
         template: 'welcome/welcome',
@@ -85,7 +183,7 @@ export class MailService {
 
   async sendResetPasswordMail(options: ResetPasswordMailOptions): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: 'SP Service — Réinitialisation de mot de passe',
         template: 'reset-password/reset-password',
@@ -104,7 +202,7 @@ export class MailService {
 
   async sendLowStockAlert(options: LowStockAlertMailOptions): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: `[Alerte Stock] ${options.shopName} — Produits en rupture`,
         template: 'low-stock/low-stock',
@@ -124,7 +222,7 @@ export class MailService {
 
   async sendSaleReceipt(options: SaleReceiptMailOptions): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: `Reçu #${options.receiptNumber} — ${options.shopName}`,
         template: 'sale-receipt/sale-receipt',
@@ -153,7 +251,7 @@ export class MailService {
 
   async sendQuoteMail(options: QuoteMailOptions): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: `Devis ${options.quoteNumber} — ${options.shopName}`,
         template: 'quote/quote',
@@ -179,7 +277,7 @@ export class MailService {
 
   async sendDebtReminder(options: DebtReminderMailOptions): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: `Rappel de paiement — ${options.shopName}`,
         template: 'debt-reminder/debt-reminder',
@@ -201,7 +299,7 @@ export class MailService {
 
   async sendReportMail(options: { to: string; subject: string; template: string; context: Record<string, any> }): Promise<void> {
     try {
-      await this.mailer.sendMail({
+      await this.deliver({
         to: options.to,
         subject: options.subject,
         template: options.template,
