@@ -57,6 +57,17 @@ class SendAllDebtRemindersDto {
 export class DebtReminderController {
   constructor(private readonly service: DebtReminderService) {}
 
+  @Get('candidates')
+  @ApiOperation({
+    summary: 'Lister tous les clients endettés toutes boutiques confondues (admin global)',
+    description:
+      'Retourne tous les clients ayant une dette >= minDebt, même sans vente liée (dettes manuelles / historiques).',
+  })
+  @ApiQuery({ name: 'minDebt', required: false, type: Number })
+  async allCandidates(@Query('minDebt') minDebt?: string) {
+    return this.service.findAllCandidates(minDebt ? Number(minDebt) : 1);
+  }
+
   @Get('shops/:shopId/candidates')
   @ApiOperation({ summary: "Lister les clients endettés d'une boutique (avec indicateur email)" })
   @ApiParam({ name: 'shopId' })

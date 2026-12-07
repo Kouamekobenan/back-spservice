@@ -5,10 +5,14 @@ import {
   Body,
   Param,
   Query,
+  Req,
+  UseGuards,
+  UsePipes,
+  ValidationPipe,
   HttpStatus,
-  HttpCode,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard.js';
 import { CreateCreditPaymentUseCase } from '../../application/usecases/create-credit-payment.usecase.js';
 import { FindPaymentsByCustomerUseCase } from '../../application/usecases/find-payments-by-customer.usecase.js';
 import { FindPaymentByIdUseCase } from '../../application/usecases/find-payment-by-id.usecase.js';
@@ -17,6 +21,8 @@ import { CreateCreditPaymentDto } from '../../application/dtos/create-credit-pay
 import { PaginateCreditPaymentQueryDto } from '../../application/dtos/paginate-credit-payment-query.dto.js';
 
 @ApiTags('Credit Payments')
+@ApiBearerAuth('access-token')
+@UseGuards(JwtAuthGuard)
 @Controller('credit-payments')
 export class CreditPaymentController {
   constructor(
@@ -27,16 +33,23 @@ export class CreditPaymentController {
   ) {}
 
   @Post()
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Enregistrer un nouveau paiement (versement)',
-    description: 'Cette route crée un versement pour un client et réduit automatiquement sa dette totale (totalDebt) de manière atomique.'
+    description:
+      'Crée un versement pour un client, réduit sa dette totale (totalDebt), ' +
+      'solde automatiquement ses ventes PARTIALLY_PAID en FIFO et rattache les espèces à la session de caisse active.',
   })
-  @ApiResponse({ 
-    status: HttpStatus.CREATED, 
+  @ApiResponse({
+    status: HttpStatus.CREATED,
     description: 'Paiement enregistré avec succès.',
-    type: CreateCreditPaymentDto // On peut définir un Response DTO plus précis si besoin
+    type: CreateCreditPaymentDto,
   })
-  async create(@Body() createDto: CreateCreditPaymentDto) {
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
+  async create(@Body() createDto: CreateCreditPaymentDto, @Req() req: any) {
+    // Récupère automatiquement l'utilisateur connecté depuis le JWT si non fourni dans le body
+    if (!createDto.userId) {
+      createDto.userId = req?.user?.userId ?? req?.user?.id;
+    }
     return await this.createPaymentUseCase.execute(createDto);
   }
 

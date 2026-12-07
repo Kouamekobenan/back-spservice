@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { type ICreditPaymentRepository } from '../../domain/interfaces/credit-payment.interface.repository.js';
 import { CreditPayment } from '../../domain/entities/credit-payment.entity.js';
 import { CreateCreditPaymentDto } from '../dtos/create-credit-payment.dto.js';
@@ -21,6 +28,11 @@ export class CreateCreditPaymentUseCase {
   ) {}
 
   async execute(data: CreateCreditPaymentDto): Promise<CreditPayment> {
+    const amount = Number(data.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('Le montant du versement doit être supérieur à 0.');
+    }
+
     // 1. Résoudre le client par id serveur OU localId hors-ligne
     const customer = await this.prisma.customer.findFirst({
       where: {
@@ -30,12 +42,11 @@ export class CreateCreditPaymentUseCase {
 
     if (!customer) {
       throw new NotFoundException(
-        `Client avec l'ID ${data.customerId} non trouvé`,
+        `Client avec l'ID "${data.customerId}" non trouvé.`,
       );
     }
 
     const currentDebt = Number(customer.totalDebt);
-    const amount = Number(data.amount);
 
     // Non bloquant : si la dette théorique sur le serveur est inférieure au versement
     // (ex: vente à crédit hors-ligne pas encore synchronisée), on accepte l'encaissement
@@ -47,23 +58,45 @@ export class CreateCreditPaymentUseCase {
       );
     }
 
-    // 2. Résoudre la session de caisse active (optionnelle, accepte id ou localId)
+    // 2. Valider shopId, cashSessionId et userId avec fallback propre à null (jamais de crash FK)
     let resolvedCashSessionId: string | null = null;
-    let resolvedShopId: string | null = data.shopId ?? null;
+    let resolvedShopId: string | null = null;
+    let resolvedUserId: string | null = null;
 
-    if (data.cashSessionId) {
+    if (data.shopId?.trim()) {
+      const shop = await this.prisma.shop.findUnique({
+        where: { id: data.shopId.trim() },
+        select: { id: true },
+      });
+      resolvedShopId = shop?.id ?? null;
+      if (!shop) {
+        this.logger.warn(`shopId "${data.shopId}" introuvable — fallback à null pour le paiement crédit.`);
+      }
+    }
+
+    if (data.userId?.trim()) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: data.userId.trim() },
+        select: { id: true },
+      });
+      resolvedUserId = user?.id ?? null;
+    }
+
+    if (data.cashSessionId?.trim()) {
       const session = await this.prisma.cashSession.findFirst({
-        where: { OR: [{ id: data.cashSessionId }, { localId: data.cashSessionId }] },
+        where: { OR: [{ id: data.cashSessionId.trim() }, { localId: data.cashSessionId.trim() }] },
         select: { id: true, shopId: true },
       });
       if (session) {
         resolvedCashSessionId = session.id;
         resolvedShopId = resolvedShopId ?? session.shopId;
+      } else {
+        this.logger.warn(`cashSessionId "${data.cashSessionId}" introuvable — fallback à null.`);
       }
-    } else if (data.userId) {
+    } else if (resolvedUserId) {
       // Rattacher automatiquement à la session de caisse ouverte du caissier si elle existe
       const activeSession = await this.prisma.cashSession.findFirst({
-        where: { userId: data.userId, closedAt: null },
+        where: { userId: resolvedUserId, closedAt: null },
         select: { id: true, shopId: true },
       });
       if (activeSession) {
@@ -84,21 +117,21 @@ export class CreateCreditPaymentUseCase {
     try {
       // 3. Transaction atomique : Création du paiement + Réduction de dette + Règlement FIFO des ventes PARTIALLY_PAID
       const result = await this.prisma.$transaction(async (tx) => {
-        const payment = await (tx.creditPayment as any).create({
+        const payment = await tx.creditPayment.create({
           data: {
             customerId: customer.id,
             amount,
             method: data.method,
-            reference: data.reference,
-            notes: data.notes,
+            reference: data.reference ?? null,
+            notes: data.notes ?? null,
             shopId: resolvedShopId,
             cashSessionId: resolvedCashSessionId,
-            userId: data.userId ?? null,
-            localId: data.localId,
+            userId: resolvedUserId,
+            localId: data.localId ?? null,
           },
         });
 
-        // Mise à jour sécurisée de la dette (jamais négative)
+        // Mise à jour sécurisée de la dette (fonctionne même sans aucune vente PARTIALLY_PAID)
         const newDebt = Math.max(0, currentDebt - amount);
         await tx.customer.update({
           where: { id: customer.id },
@@ -147,14 +180,14 @@ export class CreateCreditPaymentUseCase {
       });
 
       // 4. Audit (uniquement si shopId et userId valides sont connus, pour respecter les FK audit_logs)
-      if (resolvedShopId && data.userId) {
+      if (resolvedShopId && resolvedUserId) {
         this.eventEmitter.emit(
           'audit.updated',
           new AuditEvent(
             AuditAction.CREATE,
             'CreditPayment',
             result.id,
-            data.userId,
+            resolvedUserId,
             resolvedShopId,
             { totalDebtBefore: currentDebt },
             result,
@@ -167,8 +200,14 @@ export class CreateCreditPaymentUseCase {
 
       return this.mapper.toApplication(result);
     } catch (error) {
-      this.logger.error('Erreur lors du traitement du paiement à crédit', error);
-      throw error;
+      if (error instanceof BadRequestException || error instanceof NotFoundException) {
+        throw error;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Erreur lors du traitement du paiement à crédit : ${message}`, error);
+      throw new InternalServerErrorException(
+        `Impossible d'enregistrer le paiement crédit pour le client "${customer.name}". Veuillez réessayer.`,
+      );
     }
   }
 }

@@ -29,8 +29,27 @@ export class DebtReminderService {
   async findCandidates(shopId: string, minDebt = 1) {
     const customers = await this.prisma.customer.findMany({
       where: {
-        totalDebt: { gt: minDebt },
+        totalDebt: { gte: minDebt },
         sales: { some: { shopId } },
+      },
+      select: { id: true, name: true, phone: true, email: true, totalDebt: true },
+      orderBy: { totalDebt: 'desc' },
+    });
+    return customers.map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      email: c.email,
+      totalDebt: Number(c.totalDebt),
+      hasEmail: !!c.email,
+    }));
+  }
+
+  /** Tous les clients endettés toutes boutiques confondues (même sans vente liée, ex: dette manuelle/historique). */
+  async findAllCandidates(minDebt = 1) {
+    const customers = await this.prisma.customer.findMany({
+      where: {
+        totalDebt: { gte: minDebt },
       },
       select: { id: true, name: true, phone: true, email: true, totalDebt: true },
       orderBy: { totalDebt: 'desc' },
@@ -132,7 +151,7 @@ export class DebtReminderService {
 
     const minDebt = Number(process.env.DEBT_REMINDER_MIN_AMOUNT ?? 1);
     const customers = await this.prisma.customer.findMany({
-      where: { totalDebt: { gt: minDebt }, email: { not: null } },
+      where: { totalDebt: { gte: minDebt }, email: { not: null } },
       select: { id: true },
     });
 
