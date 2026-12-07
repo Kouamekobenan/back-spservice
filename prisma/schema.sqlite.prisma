@@ -125,8 +125,13 @@ model Shop {
   logoUrl     String?
   currency      String   @default("XOF")
   isActive      Boolean  @default(true)
-  shopType      ShopType @default(SUPERMARKET)
-  shopTypeLabel String?
+  shopType             ShopType          @default(SUPERMARKET)
+  shopTypeLabel        String?
+  latitude             Float?
+  longitude            Float?
+  geofenceRadiusMeters Int               @default(100)
+  qrSecret             String?
+  attendanceMode       AttendanceQrMode  @default(BOTH)
 
   usersAccess    UserShopAccess[]
   products       Product[]
@@ -138,6 +143,12 @@ model Shop {
   stockTransfers StockTransfer[]
   auditLogs      AuditLog[]
   categories     Category[]
+  employees          EmployeeProfile[]
+  attendances        Attendance[]
+  leaveRequests      LeaveRequest[]
+  salaryAdvances     SalaryAdvance[]
+  performanceReviews PerformanceReview[]
+  payslips           Payslip[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -163,8 +174,9 @@ model User {
   sales          Sale[]
   quotes         Quote[]
   cashSessions   CashSession[]
-  auditLogs      AuditLog[]
-  stockMovements StockMovement[]
+  auditLogs       AuditLog[]
+  stockMovements  StockMovement[]
+  employeeProfile EmployeeProfile?
 
   syncStatus SyncStatus @default(SYNCED)
   localId    String?
@@ -739,4 +751,253 @@ model QuoteItem {
   @@index([quoteId])
   @@index([productId])
   @@map("quote_items")
+}
+
+// ── RESSOURCES HUMAINES & POINTAGE ANTI-FRAUDE (PHASE 1) ──────
+
+enum ContractType {
+  CDI
+  CDD
+  STAGE
+  PRESTATAIRE
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum SalaryPaymentMethod {
+  CASH
+  MOBILE_MONEY
+  BANK_TRANSFER
+}
+
+enum AttendanceQrMode {
+  STATIC_GPS
+  DYNAMIC_QR
+  BOTH
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+  SUSPICIOUS
+  PENDING_APPROVAL
+}
+
+model EmployeeProfile {
+  id                   String              @id @default(uuid())
+  userId               String?             @unique
+  shopId               String
+  fullName             String
+  phone                String?
+  email                String?
+  jobTitle             String              @default("Caissier")
+  contractType         ContractType        @default(CDI)
+  status               EmployeeStatus      @default(ACTIVE)
+  hireDate             DateTime            @default(now())
+  endDate              DateTime?
+  baseSalary           Float               @default(0)
+  transportAllowance   Float               @default(0)
+  housingAllowance     Float               @default(0)
+  paymentMethod        SalaryPaymentMethod @default(CASH)
+  paymentAccount       String?
+  idCardNumber         String?
+  socialSecurityNumber String?
+  emergencyContact     String?
+  workDays             Json?
+  shiftStart           String              @default("08:00")
+  shiftEnd             String              @default("18:00")
+  lateToleranceMinutes Int                 @default(10)
+  boundDeviceId        String?
+  salesTarget          Float?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  user                 User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  shop               Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  attendances        Attendance[]
+  leaveRequests      LeaveRequest[]
+  salaryAdvances     SalaryAdvance[]
+  performanceReviews PerformanceReview[]
+  payslips           Payslip[]
+
+  @@index([shopId, status])
+  @@map("employee_profiles")
+}
+
+model Attendance {
+  id                     String           @id @default(uuid())
+  employeeId             String
+  shopId                 String
+  workDate               DateTime
+  checkInAt              DateTime?
+  checkOutAt             DateTime?
+  breakStartAt           DateTime?
+  breakEndAt             DateTime?
+  status                 AttendanceStatus @default(PRESENT)
+  lateMinutes            Int              @default(0)
+  workedMinutes          Int              @default(0)
+  overtimeMinutes        Int              @default(0)
+  checkInMethod          String?
+  checkInLat             Float?
+  checkInLng             Float?
+  checkInDistanceMeters  Int?
+  checkOutLat            Float?
+  checkOutLng            Float?
+  checkOutDistanceMeters Int?
+  deviceId               String?
+  isFlagged              Boolean          @default(false)
+  flagReason             String?
+  approvedById           String?
+  notes                  String?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  employee               EmployeeProfile  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop                   Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, workDate])
+  @@index([shopId, workDate])
+  @@index([employeeId, workDate])
+  @@map("attendances")
+}
+
+// ── PHASE 2 & 3 RH : CONGÉS, AVANCES, PERFORMANCE & PAIE ─────
+
+enum LeaveType {
+  PAID_LEAVE
+  SICK_LEAVE
+  UNPAID_LEAVE
+  PERMISSION
+  UNJUSTIFIED_ABSENCE
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AdvanceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISBURSED
+  DEDUCTED
+}
+
+enum PayslipStatus {
+  DRAFT
+  VALIDATED
+  PAID
+}
+
+model LeaveRequest {
+  id           String          @id @default(uuid())
+  employeeId   String
+  shopId       String
+  type         LeaveType       @default(PAID_LEAVE)
+  startDate    DateTime
+  endDate      DateTime
+  daysCount    Float
+  reason       String?
+  status       LeaveStatus     @default(PENDING)
+  reviewedById String?
+  reviewNote   String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  employee     EmployeeProfile @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop         Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, status])
+  @@index([employeeId, startDate])
+  @@map("leave_requests")
+}
+
+model SalaryAdvance {
+  id            String              @id @default(uuid())
+  employeeId    String
+  shopId        String
+  amount        Float
+  reason        String?
+  status        AdvanceStatus       @default(PENDING)
+  targetMonth   String
+  approvedById  String?
+  approvedAt    DateTime?
+  disbursedAt   DateTime?
+  paymentMethod SalaryPaymentMethod @default(CASH)
+  reviewNote    String?
+  expenseId     String?
+  payslipId     String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  employee      EmployeeProfile     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop          Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, targetMonth, status])
+  @@index([employeeId, targetMonth])
+  @@map("salary_advances")
+}
+
+model PerformanceReview {
+  id                     String          @id @default(uuid())
+  employeeId             String
+  shopId                 String
+  period                 String
+  attendanceScore        Int             @default(0)
+  cashReliabilityScore   Int             @default(0)
+  salesProductivityScore Int             @default(0)
+  managerScore           Int             @default(15)
+  totalScore             Int             @default(0)
+  metrics                Json?
+  managerComment         String?
+  evaluatedById          String?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  employee               EmployeeProfile @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop                   Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, period])
+  @@index([shopId, period])
+  @@map("performance_reviews")
+}
+
+model Payslip {
+  id                 String              @id @default(uuid())
+  payslipNumber      String
+  employeeId         String
+  shopId             String
+  period             String
+  status             PayslipStatus       @default(DRAFT)
+  baseSalary         Float
+  transportAllowance Float               @default(0)
+  housingAllowance   Float               @default(0)
+  bonusAmount        Float               @default(0)
+  overtimeAmount     Float               @default(0)
+  grossSalary        Float
+  absenceDeduction   Float               @default(0)
+  advanceDeduction   Float               @default(0)
+  otherDeduction     Float               @default(0)
+  netSalary          Float
+  workedDays         Int                 @default(0)
+  unpaidAbsenceDays  Float               @default(0)
+  lateMinutes        Int                 @default(0)
+  overtimeMinutes    Int                 @default(0)
+  paymentMethod      SalaryPaymentMethod @default(CASH)
+  paidAt             DateTime?
+  validatedById      String?
+  expenseId          String?
+  notes              String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  employee           EmployeeProfile     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop               Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, period])
+  @@index([shopId, period])
+  @@map("payslips")
 }
