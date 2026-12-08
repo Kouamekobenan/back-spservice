@@ -60,6 +60,18 @@ export interface DebtReminderMailOptions {
   message?: string | null;
 }
 
+export interface PayslipMailOptions {
+  to: string;
+  employeeName: string;
+  shopName: string;
+  period: string;
+  payslipNumber: string;
+  netSalary: number;
+  paymentMethod: string;
+  pdf: Buffer;
+  filename: string;
+}
+
 interface InternalMailPayload {
   to: string;
   subject: string;
@@ -307,6 +319,31 @@ export class MailService {
       });
     } catch (error) {
       this.logger.error(`Échec envoi rapport à ${options.to}`, error);
+      throw error;
+    }
+  }
+
+  async sendPayslipMail(options: PayslipMailOptions): Promise<void> {
+    try {
+      await this.deliver({
+        to: options.to,
+        subject: `Bulletin de Paie ${options.period} — ${options.shopName}`,
+        template: 'payslip/payslip',
+        context: {
+          employeeName: options.employeeName,
+          shopName: options.shopName,
+          period: options.period,
+          payslipNumber: options.payslipNumber,
+          netSalary: fmtMoney(options.netSalary),
+          paymentMethod: options.paymentMethod,
+          year: new Date().getFullYear(),
+        },
+        attachments: [
+          { filename: options.filename, content: options.pdf, contentType: 'application/pdf' },
+        ],
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi bulletin de paie ${options.payslipNumber} à ${options.to}`, error);
       throw error;
     }
   }
