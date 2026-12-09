@@ -30,16 +30,17 @@ jobs:
             exit 1
           fi
 
-      - name: Install PostgreSQL 16 client
+      - name: Install PostgreSQL client
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16 openssl
+          sudo apt-get install -y -qq postgresql-client openssl
 
       - name: Dump, compress & encrypt PostgreSQL database
         env:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
+          set -euo pipefail
           STAMP=$(date -u +"%Y-%m-%d_%H-%M-%S_UTC")
           RAW_FILE="sp_service_${STAMP}.sql.gz"
           ENC_FILE="${RAW_FILE}.enc"
@@ -83,13 +84,16 @@ jobs:
           if-no-files-found: error
 
       - name: Optional upload to S3 / Cloudflare R2 / Backblaze B2
-        if: ${{ secrets.S3_BUCKET != '' && secrets.S3_ACCESS_KEY_ID != '' && secrets.S3_SECRET_ACCESS_KEY != '' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
           S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
         run: |
+          if [ -z "$S3_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "ℹ️ Secrets S3/R2 non configurés — étape ignorée (backup déjà enregistré dans GitHub Artifacts)."
+            exit 0
+          fi
           EXTRA_ARGS=""
           if [ -n "$S3_ENDPOINT_URL" ]; then
             EXTRA_ARGS="--endpoint-url $S3_ENDPOINT_URL"
