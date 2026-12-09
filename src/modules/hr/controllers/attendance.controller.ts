@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../auth/guards/role.guard.js';
+import { ShopAccessGuard } from '../../auth/guards/shop-access.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorators.js';
 import { AttendanceService } from '../services/attendance.service.js';
 import {
@@ -27,7 +28,7 @@ import {
 
 @ApiTags('RH — Pointage QR Code & Géofencing')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ShopAccessGuard)
 @Controller('hr')
 export class AttendanceController {
   constructor(private readonly attendanceService: AttendanceService) {}

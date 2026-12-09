@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard.js';
+import { ShopAccessGuard } from '../../../auth/guards/shop-access.guard.js';
 import { CreateCreditPaymentUseCase } from '../../application/usecases/create-credit-payment.usecase.js';
 import { FindPaymentsByCustomerUseCase } from '../../application/usecases/find-payments-by-customer.usecase.js';
 import { FindPaymentByIdUseCase } from '../../application/usecases/find-payment-by-id.usecase.js';
@@ -22,7 +23,7 @@ import { PaginateCreditPaymentQueryDto } from '../../application/dtos/paginate-c
 
 @ApiTags('Credit Payments')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, ShopAccessGuard)
 @Controller('credit-payments')
 export class CreditPaymentController {
   constructor(

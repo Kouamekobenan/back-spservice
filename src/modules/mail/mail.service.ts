@@ -72,6 +72,37 @@ export interface PayslipMailOptions {
   filename: string;
 }
 
+export interface DiscountAlertMailOptions {
+  to: string;
+  shopName: string;
+  receiptNumber: string;
+  cashierName: string;
+  beneficiaryName: string;
+  beneficiaryPhone?: string | null;
+  discountReason: string;
+  totalDiscount: number;
+  grossAmount: number;
+  totalAmount: number;
+  discountPct: number;
+  date: string;
+}
+
+export interface SystemHealthAlertMailOptions {
+  to: string;
+  overallStatus: string;
+  healthScore: number;
+  environment: string;
+  dbSizeMb: string;
+  ramRssMb: number;
+  alerts: Array<{
+    severity: string;
+    code: string;
+    message: string;
+    recommendation: string;
+  }>;
+  checkedAt: string;
+}
+
 interface InternalMailPayload {
   to: string;
   subject: string;
@@ -344,6 +375,56 @@ export class MailService {
       });
     } catch (error) {
       this.logger.error(`Échec envoi bulletin de paie ${options.payslipNumber} à ${options.to}`, error);
+      throw error;
+    }
+  }
+
+  async sendDiscountAlert(options: DiscountAlertMailOptions): Promise<void> {
+    try {
+      await this.deliver({
+        to: options.to,
+        subject: `[Alerte Remise] ${fmtMoney(options.totalDiscount)} FCFA — ${options.shopName} (${options.cashierName})`,
+        template: 'discount-alert/discount-alert',
+        context: {
+          shopName: options.shopName,
+          receiptNumber: options.receiptNumber,
+          cashierName: options.cashierName,
+          beneficiaryName: options.beneficiaryName,
+          beneficiaryPhone: options.beneficiaryPhone ?? '',
+          discountReason: options.discountReason,
+          totalDiscount: fmtMoney(options.totalDiscount),
+          grossAmount: fmtMoney(options.grossAmount),
+          totalAmount: fmtMoney(options.totalAmount),
+          discountPct: options.discountPct,
+          date: options.date,
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi alerte remise #${options.receiptNumber} à ${options.to}`, error);
+      throw error;
+    }
+  }
+
+  async sendSystemHealthAlert(options: SystemHealthAlertMailOptions): Promise<void> {
+    try {
+      await this.deliver({
+        to: options.to,
+        subject: `[Santé Système — ${options.overallStatus}] Score ${options.healthScore}/100 (${options.alerts.length} alerte(s))`,
+        template: 'system-health-alert/system-health-alert',
+        context: {
+          overallStatus: options.overallStatus,
+          healthScore: options.healthScore,
+          environment: options.environment,
+          dbSizeMb: options.dbSizeMb,
+          ramRssMb: options.ramRssMb,
+          alerts: options.alerts,
+          checkedAt: options.checkedAt,
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi alerte santé système à ${options.to}`, error);
       throw error;
     }
   }

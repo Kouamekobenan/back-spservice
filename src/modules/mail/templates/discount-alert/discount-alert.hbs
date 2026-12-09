@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Alerte Remise — {{shopName}}</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 0; color: #333; }
+    .container { max-width: 600px; margin: 32px auto; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+    .header { background: #dc2626; padding: 22px 28px; color: #fff; }
+    .header h1 { margin: 0 0 4px; font-size: 19px; }
+    .header p { margin: 0; font-size: 12px; opacity: .9; }
+    .body { padding: 24px 28px; font-size: 13px; line-height: 1.6; }
+    .box { background: #fef2f2; border-left: 4px solid #dc2626; padding: 14px 16px; border-radius: 4px; margin: 16px 0; }
+    .meta { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 16px; margin: 16px 0; }
+    .footer { background: #f8f9fa; padding: 14px 28px; text-align: center; font-size: 11px; color: #888; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Alerte Remise en Caisse — {{shopName}}</h1>
+      <p>Reçu N° {{receiptNumber}} · {{date}}</p>
+    </div>
+    <div class="body">
+      <p>Une remise importante vient d'être accordée en caisse :</p>
+      <div class="box">
+        <strong>Montant total de la remise : {{totalDiscount}} FCFA</strong> (soit {{discountPct}} % sur un panier de {{grossAmount}} FCFA)<br/>
+        <strong>Net encaissé : {{totalAmount}} FCFA</strong>
+      </div>
+      <div class="meta">
+        <div><strong>Caissier / Vendeur :</strong> {{cashierName}}</div>
+        <div><strong>Client bénéficiaire :</strong> {{beneficiaryName}} {{#if beneficiaryPhone}}({{beneficiaryPhone}}){{/if}}</div>
+        <div><strong>Motif déclaré :</strong> {{discountReason}}</div>
+      </div>
+      <p style="font-size:12px;color:#64748b;">Vous pouvez contacter le client au numéro ci-dessus pour contrôle aléatoire ou consulter l'onglet Audit des Remises dans votre espace Admin.</p>
+    </div>
+    <div class="footer">&copy; {{year}} SP Service — Contrôle Anti-Fraude Caisse</div>
+  </div>
+</body>
+</html>

@@ -29,6 +29,8 @@ import { User } from '../users/domain/entities/user.entity';
 import { AuthMeUseCase } from '../usecases/authme.usecase';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/role.guard';
+import { Roles } from '../decorators/roles.decorators';
+import { Throttle } from '@nestjs/throttler';
 import { LogoutUserUseCase } from '../usecases/logout-user.usecase';
 import { UpdateUserUseCase } from '../users/application/usecases/update-user.usecase';
 import { Public } from '../../../common/decorators/public.decorator';
@@ -60,6 +62,7 @@ export class AuthController {
   ) {}
 
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
   @Post('forgot-password')
   @ApiOperation({
     summary: 'Mot de passe oublié — envoie un lien de réinitialisation par email',
@@ -132,7 +135,7 @@ export class AuthController {
   @ApiResponse({ status: 409, description: 'Utilisateur existe déjà' })
   @ApiBody({ type: UserDto })
   async register(@Body() userData: UserDto) {
-    this.logger.log(`Registration attempt for: ${userData.pin}`);
+    this.logger.log(`Registration attempt for: ${userData.username}`);
     return await this.registerUseCase.execute(userData);
   }
 
@@ -140,6 +143,7 @@ export class AuthController {
    * Connexion utilisateur
    */
   @Public() //  Uniquement pour cette route
+  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
   @Post('login')
   @ApiOperation({ summary: "Connexion d'un utilisateur" })
   @ApiResponse({
@@ -263,6 +267,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
   @Post('pin-login')
   @ApiOperation({
     summary: 'Connexion par PIN (alternative offline)',
@@ -276,9 +281,11 @@ export class AuthController {
     return this.pinLoginUseCase.execute(identifier, dto.pin);
   }
 
-  @Public()
+  @Roles('SUPER_ADMIN')
   @Post('test-mail')
-  @ApiOperation({ summary: 'Tester la connexion SMTP (Brevo) — dev uniquement' })
+  @ApiOperation({
+    summary: 'Tester la connexion email Brevo (SUPER_ADMIN uniquement)',
+  })
   @ApiBody({
     schema: {
       type: 'object',

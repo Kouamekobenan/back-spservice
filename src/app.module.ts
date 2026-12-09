@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { ConfigModule } from '@nestjs/config';
 import { AppService } from './app.service';
@@ -18,6 +20,7 @@ import { SaleModule } from './modules/sale/sale.module.js';
 import { QuoteModule } from './modules/quote/quote.module.js';
 import { DebtReminderModule } from './modules/debt-reminder/debt-reminder.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
+import { SystemHealthModule } from './modules/system-health/system-health.module.js';
 import { SupplierModule } from './modules/supplier/supplier.module.js';
 import { PurchaseOrderModule } from './modules/purchase-order/purchase-order.module.js';
 import { StockTransferModule } from './modules/stock-transfer/stock-transfer.module.js';
@@ -44,6 +47,14 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     EventEmitterModule.forRoot(),
+    // Protection anti-DDoS / anti-brute-force (120 req/min par défaut)
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: 60_000,
+        limit: 120,
+      },
+    ]),
     // Vos autres modules
     UserModule,
     AuthModule,
@@ -60,6 +71,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     QuoteModule,
     DebtReminderModule,
     HrModule,
+    SystemHealthModule,
     SupplierModule,
     PurchaseOrderModule,
     StockTransferModule,
@@ -77,6 +89,12 @@ import { PrismaModule } from './prisma/prisma.module.js';
     ReportSchedulerModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule {}

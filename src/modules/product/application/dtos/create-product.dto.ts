@@ -70,6 +70,17 @@ export class CreateProductDto {
   @IsBoolean()
   hasBatchTracking?: boolean = false;
 
+  @ApiProperty({ example: true, default: true, description: 'Autoriser les remises sur ce produit en caisse' })
+  @IsOptional()
+  @IsBoolean()
+  allowDiscount?: boolean = true;
+
+  @ApiProperty({ example: 10, required: false, description: 'Pourcentage maximum de remise autorisé sur ce produit (0 à 100)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  maxDiscountPct?: number;
+
   @ApiProperty({ example: { gasWeight: 12, type: 'Butane' }, required: false })
   @IsOptional()
   @IsObject()

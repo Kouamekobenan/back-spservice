@@ -16,8 +16,8 @@ export class ShopAccessGuard implements CanActivate {
       return true;
     }
 
-    // Récupérer le shopId depuis la requête (Priorité: Body > Query > Params)
-    const shopId = request.body.shopId || request.query.shopId || request.params.shopId;
+    // Récupérer le shopId depuis la requête (sécurisé avec optional chaining pour GET/DELETE)
+    const shopId = request.body?.shopId || request.query?.shopId || request.params?.shopId;
 
     // Si aucun shopId n'est fourni, on laisse passer (la validation DTO s'en chargera si nécessaire)
     // ou on peut décider de bloquer si le shopId est requis pour cette route.

@@ -18,6 +18,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } fro
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../auth/guards/role.guard.js';
+import { ShopAccessGuard } from '../../auth/guards/shop-access.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorators.js';
 import { PayrollService } from '../services/payroll.service.js';
 import {
@@ -29,7 +30,7 @@ import {
 
 @ApiTags('RH — Paie & Bulletins de Paie PDF')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ShopAccessGuard)
 @Controller('hr/payroll')
 export class PayrollController {
   constructor(private readonly payrollService: PayrollService) {}
