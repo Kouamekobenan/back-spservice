@@ -1,4 +1,10 @@
-import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  InternalServerErrorException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { assertAccountingPeriodOpen } from '../../../../common/utils/accounting-lock.util.js';
 import { IExpenseRepository } from '../../domain/interfaces/expense.repository.interface.js';
 import { Expense, ExpenseCategory } from '../../domain/entities/expense.entity.js';
 import { CreateExpenseDto } from '../../application/dtos/create-expense.dto.js';
@@ -17,12 +23,15 @@ export class PrismaExpenseRepository implements IExpenseRepository {
 
   async create(data: CreateExpenseDto): Promise<Expense> {
     try {
+      const expenseDate = data.date ? new Date(data.date) : new Date();
+      await assertAccountingPeriodOpen(this.prisma, data.shopId, expenseDate);
+
       const expense = await this.prisma.expense.create({
         data: {
           title: data.title,
           category: data.category,
           amount: data.amount,
-          date: data.date ? new Date(data.date) : new Date(),
+          date: expenseDate,
           description: data.description,
           receiptUrl: data.receiptUrl,
           isRecurring: data.isRecurring || false,
@@ -33,6 +42,7 @@ export class PrismaExpenseRepository implements IExpenseRepository {
       });
       return this.mapper.toDomain(expense);
     } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
       this.logger.error('Erreur lors de la création de la dépense', error);
       throw new InternalServerErrorException('Échec de la création de la dépense');
     }
@@ -40,6 +50,17 @@ export class PrismaExpenseRepository implements IExpenseRepository {
 
   async update(id: string, data: UpdateExpenseDto): Promise<Expense> {
     try {
+      const existing = await this.prisma.expense.findUnique({
+        where: { id },
+        select: { shopId: true, date: true },
+      });
+      if (existing) {
+        await assertAccountingPeriodOpen(this.prisma, existing.shopId, existing.date);
+        if (data.date) {
+          await assertAccountingPeriodOpen(this.prisma, existing.shopId, new Date(data.date));
+        }
+      }
+
       const expense = await this.prisma.expense.update({
         where: { id },
         data: {
@@ -49,6 +70,7 @@ export class PrismaExpenseRepository implements IExpenseRepository {
       });
       return this.mapper.toDomain(expense);
     } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
       this.logger.error(`Erreur lors de la mise à jour de la dépense ${id}`, error);
       throw new InternalServerErrorException('Échec de la mise à jour de la dépense');
     }
@@ -56,8 +78,17 @@ export class PrismaExpenseRepository implements IExpenseRepository {
 
   async delete(id: string): Promise<void> {
     try {
+      const existing = await this.prisma.expense.findUnique({
+        where: { id },
+        select: { shopId: true, date: true },
+      });
+      if (existing) {
+        await assertAccountingPeriodOpen(this.prisma, existing.shopId, existing.date);
+      }
+
       await this.prisma.expense.delete({ where: { id } });
     } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
       this.logger.error(`Erreur lors de la suppression de la dépense ${id}`, error);
       throw new InternalServerErrorException('Échec de la suppression de la dépense');
     }

@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../auth/guards/role.guard.js';
+import { ShopAccessGuard } from '../../auth/guards/shop-access.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorators.js';
 import { LeaveService } from '../services/leave.service.js';
 import { SalaryAdvanceService } from '../services/salary-advance.service.js';
@@ -29,7 +30,7 @@ import {
 
 @ApiTags('RH — Congés, Avances & Performance')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ShopAccessGuard)
 @Controller('hr')
 export class HrOperationsController {
   constructor(

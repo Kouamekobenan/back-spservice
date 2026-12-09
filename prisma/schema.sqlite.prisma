@@ -149,6 +149,8 @@ model Shop {
   salaryAdvances     SalaryAdvance[]
   performanceReviews PerformanceReview[]
   payslips           Payslip[]
+  monthlySummaries   MonthlyShopSummary[]
+  accountingLocks    AccountingPeriodLock[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1005,4 +1007,50 @@ model Payslip {
   @@unique([employeeId, period])
   @@index([shopId, period])
   @@map("payslips")
+}
+
+model MonthlyShopSummary {
+  id                String   @id @default(uuid())
+  shopId            String
+  period            String
+  totalSalesCount   Int      @default(0)
+  voidedSalesCount  Int      @default(0)
+  grossRevenue      Float    @default(0)
+  totalDiscount     Float    @default(0)
+  totalTax          Float    @default(0)
+  netRevenue        Float    @default(0)
+  cashCollected     Float    @default(0)
+  creditIssued      Float    @default(0)
+  creditCollected   Float    @default(0)
+  totalExpenses     Float    @default(0)
+  payrollExpenses   Float    @default(0)
+  netProfitEstimate Float    @default(0)
+  averageBasket     Float    @default(0)
+  paymentBreakdown  Json?
+  topProducts       Json?
+  computedAt        DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  shop              Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, period])
+  @@index([period])
+  @@map("monthly_shop_summaries")
+}
+
+model AccountingPeriodLock {
+  id           String   @id @default(uuid())
+  shopId       String
+  period       String
+  lockedById   String
+  lockedAt     DateTime @default(now())
+  snapshotHash String
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, period])
+  @@index([period])
+  @@map("accounting_period_locks")
 }

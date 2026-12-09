@@ -43,6 +43,8 @@ model Shop {
   salaryAdvances      SalaryAdvance[]
   performanceReviews  PerformanceReview[]
   payslips            Payslip[]
+  monthlySummaries    MonthlyShopSummary[]
+  accountingLocks     AccountingPeriodLock[]
 
   @@map("shops")
 }
@@ -943,5 +945,51 @@ model Payslip {
   @@unique([employeeId, period])
   @@index([shopId, period])
   @@map("payslips")
+}
+
+model MonthlyShopSummary {
+  id                String   @id @default(uuid())
+  shopId            String
+  period            String
+  totalSalesCount   Int      @default(0)
+  voidedSalesCount  Int      @default(0)
+  grossRevenue      Decimal  @default(0) @db.Decimal(14, 2)
+  totalDiscount     Decimal  @default(0) @db.Decimal(14, 2)
+  totalTax          Decimal  @default(0) @db.Decimal(14, 2)
+  netRevenue        Decimal  @default(0) @db.Decimal(14, 2)
+  cashCollected     Decimal  @default(0) @db.Decimal(14, 2)
+  creditIssued      Decimal  @default(0) @db.Decimal(14, 2)
+  creditCollected   Decimal  @default(0) @db.Decimal(14, 2)
+  totalExpenses     Decimal  @default(0) @db.Decimal(14, 2)
+  payrollExpenses   Decimal  @default(0) @db.Decimal(14, 2)
+  netProfitEstimate Decimal  @default(0) @db.Decimal(14, 2)
+  averageBasket     Decimal  @default(0) @db.Decimal(12, 2)
+  paymentBreakdown  Json?
+  topProducts       Json?
+  computedAt        DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  shop              Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, period])
+  @@index([period])
+  @@map("monthly_shop_summaries")
+}
+
+model AccountingPeriodLock {
+  id           String   @id @default(uuid())
+  shopId       String
+  period       String
+  lockedById   String
+  lockedAt     DateTime @default(now())
+  snapshotHash String
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, period])
+  @@index([period])
+  @@map("accounting_period_locks")
 }
 

@@ -1,4 +1,5 @@
-import { Injectable, Logger, InternalServerErrorException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, InternalServerErrorException, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { assertAccountingPeriodOpen } from '../../../../common/utils/accounting-lock.util.js';
 import { ISaleRepository } from '../../domain/interfaces/sale.repository.interface.js';
 import { Sale } from '../../domain/entities/sale.entity.js';
 import { CreateSaleDto } from '../../application/dtos/create-sale.dto.js';
@@ -388,6 +389,9 @@ export class PrismaSaleRepository implements ISaleRepository {
           );
         }
 
+        // Clôture comptable : interdit l'annulation rétroactive d'un mois clôturé
+        await assertAccountingPeriodOpen(tx, sale.shopId, sale.createdAt);
+
         // Mise à jour du statut
         const updated = await tx.sale.update({
           where: { id: saleId },
@@ -509,7 +513,13 @@ export class PrismaSaleRepository implements ISaleRepository {
       });
     } catch (error) {
       this.logger.error('Erreur lors de l\'annulation de la vente', error);
-      if (error instanceof BadRequestException || error instanceof NotFoundException) throw error;
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException ||
+        error instanceof ForbiddenException
+      ) {
+        throw error;
+      }
       throw new InternalServerErrorException('Échec de l\'annulation de la vente');
     }
   }
@@ -777,7 +787,13 @@ export class PrismaSaleRepository implements ISaleRepository {
       });
     } catch (error) {
       this.logger.error('Erreur lors du remboursement de la vente', error);
-      if (error instanceof BadRequestException || error instanceof NotFoundException) throw error;
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException ||
+        error instanceof ForbiddenException
+      ) {
+        throw error;
+      }
       throw new InternalServerErrorException('Échec du remboursement de la vente');
     }
   }

@@ -1,8 +1,10 @@
 import {
   Controller, Post, Body, Get, Param,
   Query, HttpCode, HttpStatus, NotFoundException,
-  UsePipes, ValidationPipe, Logger,
+  UsePipes, ValidationPipe, Logger, UseGuards,
 } from '@nestjs/common';
+import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard.js';
+import { ShopAccessGuard } from '../../../auth/guards/shop-access.guard.js';
 import {
   ApiTags, ApiOperation, ApiResponse, ApiBearerAuth,
   ApiQuery, ApiParam, ApiBody,
@@ -26,7 +28,8 @@ import {
 } from '../../application/dtos/sale-response.dto.js';
 
 @ApiTags('Sales')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
+@UseGuards(JwtAuthGuard, ShopAccessGuard)
 @Controller('sales')
 export class SaleController {
   private readonly logger = new Logger(SaleController.name);

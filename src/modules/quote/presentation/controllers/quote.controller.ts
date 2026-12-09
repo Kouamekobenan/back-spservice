@@ -11,9 +11,12 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
+  UseGuards,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard.js';
+import { ShopAccessGuard } from '../../../auth/guards/shop-access.guard.js';
 import {
   ApiTags,
   ApiOperation,
@@ -45,7 +48,8 @@ import {
 import { toSaleResponseDto } from '../../../sale/application/dtos/sale-response.dto.js';
 
 @ApiTags('Quotes (Devis / Proforma)')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
+@UseGuards(JwtAuthGuard, ShopAccessGuard)
 @Controller('quotes')
 export class QuoteController {
   constructor(

@@ -87,6 +87,22 @@ export interface DiscountAlertMailOptions {
   date: string;
 }
 
+export interface SystemHealthAlertMailOptions {
+  to: string;
+  overallStatus: string;
+  healthScore: number;
+  environment: string;
+  dbSizeMb: string;
+  ramRssMb: number;
+  alerts: Array<{
+    severity: string;
+    code: string;
+    message: string;
+    recommendation: string;
+  }>;
+  checkedAt: string;
+}
+
 interface InternalMailPayload {
   to: string;
   subject: string;
@@ -386,6 +402,29 @@ export class MailService {
       });
     } catch (error) {
       this.logger.error(`Échec envoi alerte remise #${options.receiptNumber} à ${options.to}`, error);
+      throw error;
+    }
+  }
+
+  async sendSystemHealthAlert(options: SystemHealthAlertMailOptions): Promise<void> {
+    try {
+      await this.deliver({
+        to: options.to,
+        subject: `[Santé Système — ${options.overallStatus}] Score ${options.healthScore}/100 (${options.alerts.length} alerte(s))`,
+        template: 'system-health-alert/system-health-alert',
+        context: {
+          overallStatus: options.overallStatus,
+          healthScore: options.healthScore,
+          environment: options.environment,
+          dbSizeMb: options.dbSizeMb,
+          ramRssMb: options.ramRssMb,
+          alerts: options.alerts,
+          checkedAt: options.checkedAt,
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi alerte santé système à ${options.to}`, error);
       throw error;
     }
   }

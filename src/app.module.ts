@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { ConfigModule } from '@nestjs/config';
 import { AppService } from './app.service';
@@ -45,6 +47,14 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     EventEmitterModule.forRoot(),
+    // Protection anti-DDoS / anti-brute-force (120 req/min par défaut)
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: 60_000,
+        limit: 120,
+      },
+    ]),
     // Vos autres modules
     UserModule,
     AuthModule,
@@ -79,6 +89,12 @@ import { PrismaModule } from './prisma/prisma.module.js';
     ReportSchedulerModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule {}

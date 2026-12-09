@@ -9,11 +9,11 @@ import {
   Logger,
   HttpStatus,
   HttpCode,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
-  ApiResponse,
   ApiOkResponse,
   ApiCreatedResponse,
   ApiBearerAuth,
@@ -26,10 +26,13 @@ import { AddComponentToKitUseCase } from '../../application/usecases/add-compone
 import { RemoveComponentFromKitUseCase } from '../../application/usecases/remove-component-from-kit.usecase.js';
 import { GetKitCompositionUseCase } from '../../application/usecases/get-kit-composition.usecase.js';
 import { UpdateComponentQuantityUseCase } from '../../application/usecases/update-component-quantity.usecase.js';
-import { Public } from '../../../../common/decorators/public.decorator.js';
+import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../../auth/guards/role.guard.js';
+import { Roles } from '../../../auth/decorators/roles.decorators.js';
 
 @ApiTags('product-components')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('product-components')
 export class ProductComponentController {
   private readonly logger = new Logger(ProductComponentController.name);
@@ -41,8 +44,8 @@ export class ProductComponentController {
     private readonly updateQtyUseCase: UpdateComponentQuantityUseCase,
   ) {}
 
-  @Public()
   @Post()
+  @Roles('SUPER_ADMIN', 'ADMIN', 'MANAGER')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Ajouter un produit comme composant d\'un kit' })
   @ApiCreatedResponse({ type: ProductComponentResponseDto })
@@ -51,7 +54,6 @@ export class ProductComponentController {
     return await this.addComponentUseCase.execute(dto);
   }
 
-  @Public()
   @Get('kit/:kitId')
   @ApiOperation({ summary: 'Récupérer la composition complète d\'un kit' })
   @ApiParam({ name: 'kitId', description: 'ID du produit composé (le kit)' })
@@ -61,8 +63,8 @@ export class ProductComponentController {
     return await this.getKitUseCase.execute(kitId);
   }
 
-  @Public()
   @Put(':id')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'MANAGER')
   @ApiOperation({ summary: 'Modifier la quantité d\'un composant dans un kit' })
   @ApiParam({ name: 'id', description: 'ID de la relation ProductComponent' })
   @ApiOkResponse({ type: ProductComponentResponseDto })
@@ -74,8 +76,8 @@ export class ProductComponentController {
     return await this.updateQtyUseCase.execute(id, dto);
   }
 
-  @Public()
   @Delete(':id')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'MANAGER')
   @ApiOperation({ summary: 'Retirer un composant d\'un kit' })
   @ApiParam({ name: 'id', description: 'ID de la relation ProductComponent' })
   @ApiOkResponse({ description: 'Composant retiré avec succès' })

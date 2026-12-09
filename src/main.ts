@@ -122,6 +122,7 @@ async function bootstrap() {
         crossOriginResourcePolicy: { policy: 'cross-origin' },
         crossOriginOpenerPolicy:   false,
         crossOriginEmbedderPolicy: false,
+        hsts: { maxAge: 31536000, includeSubDomains: true },
       }),
     );
   } else {
@@ -148,51 +149,56 @@ async function bootstrap() {
   );
 
   // ─────────────────────────────────────────────
-  // 7. PROTECTION SWAGGER PAR MOT DE PASSE (Basic Auth)
+  // 7. PROTECTION SWAGGER (désactivé par défaut en production sauf ENABLE_SWAGGER=true)
   // ─────────────────────────────────────────────
-  const swaggerUser = configService.get<string>('SWAGGER_USER', 'admin');
-  const swaggerPassword = configService.get<string>('SWAGGER_PASSWORD', 'changeme');
+  const enableSwagger =
+    process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true';
 
-  // Middleware Basic Auth appliqué UNIQUEMENT sur les routes de Swagger
-  app.use(
-    [
-      `/${apiPrefix}/docs`,       // page HTML de Swagger UI
-      `/${apiPrefix}/docs-json`,  // schéma OpenAPI au format JSON
-      `/${apiPrefix}/docs-yaml`,  // schéma OpenAPI au format YAML
-    ],
-    (req, res, next) => {
-      const authHeader = req.headers['authorization'];
+  if (enableSwagger) {
+    const swaggerUser = configService.get<string>('SWAGGER_USER', 'admin');
+    const swaggerPassword = configService.get<string>('SWAGGER_PASSWORD', 'changeme');
 
-      if (!authHeader || !authHeader.startsWith('Basic ')) {
+    app.use(
+      [
+        `/${apiPrefix}/docs`,
+        `/${apiPrefix}/docs-json`,
+        `/${apiPrefix}/docs-yaml`,
+      ],
+      (req, res, next) => {
+        const authHeader = req.headers['authorization'];
+
+        if (!authHeader || !authHeader.startsWith('Basic ')) {
+          res.setHeader('WWW-Authenticate', 'Basic realm="Swagger Docs - SP SERVICE"');
+          return res.status(401).send('🔒 Accès refusé : authentification requise.');
+        }
+        const base64Credentials = authHeader.split(' ')[1];
+        const credentials = Buffer.from(base64Credentials, 'base64').toString('utf-8');
+        const [user, password] = credentials.split(':');
+
+        if (user === swaggerUser && password === swaggerPassword) {
+          return next();
+        }
+
         res.setHeader('WWW-Authenticate', 'Basic realm="Swagger Docs - SP SERVICE"');
-        return res.status(401).send('🔒 Accès refusé : authentification requise.');
-      }
-      const base64Credentials = authHeader.split(' ')[1];
-      const credentials = Buffer.from(base64Credentials, 'base64').toString('utf-8');
-      const [user, password] = credentials.split(':');
+        return res.status(401).send('🔒 Identifiants incorrects.');
+      },
+    );
 
-      if (user === swaggerUser && password === swaggerPassword) {
-        return next(); // ✅ Accès accordé
-      }
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Api `SP SERVICE`')
+      .setDescription(
+        'SP SERVICE API: A robust backend for automated SUPERETE and other services.',
+      )
+      .setVersion('1.0.0')
+      .addBearerAuth(
+        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', in: 'header' },
+        'access-token',
+      )
+      .build();
 
-      res.setHeader('WWW-Authenticate', 'Basic realm="Swagger Docs - SP SERVICE"');
-      return res.status(401).send('🔒 Identifiants incorrects.');
-    },
-  );
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Api `SP SERVICE`')
-    .setDescription(
-      'SP SERVICE API: A robust backend for automated SUPERETE and other services.',
-    )
-    .setVersion('1.0.0')
-    .addBearerAuth(
-      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', in: 'header' },
-      'access-token',
-    )
-    .build();
-
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup(`${apiPrefix}/docs`, app, document);
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup(`${apiPrefix}/docs`, app, document);
+  }
 
   // ─────────────────────────────────────────────
   // 9. DÉMARRAGE DU SERVEUR

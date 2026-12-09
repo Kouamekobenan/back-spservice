@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiProperty, ApiQuery, 
 import { Type } from 'class-transformer';
 import { IsEmail, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { ShopAccessGuard } from '../auth/guards/shop-access.guard';
 import { DebtReminderService } from './debt-reminder.service.js';
 
 class SendDebtReminderDto {
@@ -52,7 +53,7 @@ class SendAllDebtRemindersDto {
 
 @ApiTags('Rappels de crédit')
 @ApiBearerAuth('access-token')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, ShopAccessGuard)
 @Controller('debt-reminders')
 export class DebtReminderController {
   constructor(private readonly service: DebtReminderService) {}

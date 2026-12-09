@@ -65,3 +65,5 @@ prisma/data/*.db-wal
 uploads/
 # Environnement offline
 .env.offline
+# Archives Cold Data FinOps (.jsonl.gz)
+archives/
