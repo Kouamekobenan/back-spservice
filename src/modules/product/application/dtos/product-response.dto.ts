@@ -41,6 +41,12 @@ export class ProductResponseDto {
   @ApiProperty()
   hasBatchTracking: boolean;
 
+  @ApiProperty({ description: 'Autoriser les remises sur ce produit' })
+  allowDiscount: boolean;
+
+  @ApiProperty({ required: false, nullable: true, description: 'Pourcentage maximum de remise autorisé' })
+  maxDiscountPct: number | null;
+
   @ApiProperty()
   metadata: any | null;
 
@@ -92,6 +98,8 @@ export class ProductResponseDto {
     dto.maxStockQty = product.getMaxStockQty();
     dto.isLowStock = product.isLowStock();
     dto.hasBatchTracking = product.getHasBatchTracking();
+    dto.allowDiscount = product.getAllowDiscount();
+    dto.maxDiscountPct = product.getMaxDiscountPct();
     dto.metadata = product.getMetadata();
     dto.isActive = product.getIsActive();
     dto.shopId = product.getShopId();

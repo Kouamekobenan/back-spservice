@@ -29,6 +29,8 @@ export class Product {
     private readonly updatedAt: Date,
     private readonly isComposed: boolean = false,
     private readonly components: ProductComponentSummary[] = [],
+    private readonly allowDiscount: boolean = true,
+    private readonly maxDiscountPct: number | null = null,
   ) {}
 
   getId(): string { return this.id; }
@@ -53,6 +55,8 @@ export class Product {
   getUpdatedAt(): Date { return this.updatedAt; }
   getIsComposed(): boolean { return this.isComposed; }
   getComponents(): ProductComponentSummary[] { return this.components; }
+  getAllowDiscount(): boolean { return this.allowDiscount; }
+  getMaxDiscountPct(): number | null { return this.maxDiscountPct; }
 
   // Business Logic
   isLowStock(): boolean {

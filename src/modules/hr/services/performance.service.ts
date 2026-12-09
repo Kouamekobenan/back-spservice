@@ -67,6 +67,8 @@ export class PerformanceService {
     let salesProductivityScore = 20;
     let totalRevenue = 0;
     let totalSales = 0;
+    let totalDiscounts = 0;
+    let discountCount = 0;
     let voidedSales = 0;
     let totalCashAbsDiff = 0;
     let sessionsCount = 0;
@@ -81,7 +83,7 @@ export class PerformanceService {
             status: { in: ['COMPLETED', 'PARTIALLY_PAID'] },
             createdAt: { gte: from, lte: to },
           },
-          _sum: { totalAmount: true },
+          _sum: { totalAmount: true, discountAmount: true },
           _count: { id: true },
         }),
         this.prisma.sale.count({
@@ -112,6 +114,16 @@ export class PerformanceService {
 
       totalRevenue = Number(salesAgg._sum.totalAmount ?? 0);
       totalSales = salesAgg._count.id;
+      totalDiscounts = Number(salesAgg._sum.discountAmount ?? 0);
+      discountCount = await this.prisma.sale.count({
+        where: {
+          userId: employee.userId,
+          shopId: employee.shopId,
+          status: { in: ['COMPLETED', 'PARTIALLY_PAID'] },
+          createdAt: { gte: from, lte: to },
+          OR: [{ discountAmount: { gt: 0 } }, { items: { some: { discount: { gt: 0 } } } }],
+        },
+      });
       voidedSales = voidedCount;
       sessionsCount = sessions.length;
       quotesConverted = convertedQuotes;
@@ -156,6 +168,12 @@ export class PerformanceService {
       attendanceScore + cashReliabilityScore + salesProductivityScore + managerScore,
     );
 
+    const grossBeforeDiscounts = totalRevenue + totalDiscounts;
+    const discountRatePct =
+      grossBeforeDiscounts > 0
+        ? Math.round((totalDiscounts / grossBeforeDiscounts) * 1000) / 10
+        : 0;
+
     const metrics = {
       daysPresent,
       lateCount,
@@ -163,6 +181,9 @@ export class PerformanceService {
       totalRevenue: Math.round(totalRevenue),
       salesTarget: employee.salesTarget ? Number(employee.salesTarget) : null,
       totalSales,
+      totalDiscounts: Math.round(totalDiscounts),
+      discountCount,
+      discountRatePct,
       voidedSales,
       sessionsCount,
       totalCashAbsDiff: Math.round(totalCashAbsDiff),

@@ -33,6 +33,9 @@ export class ProductMapper {
       expiryDate: data.expiryDate ? new Date(data.expiryDate) : null,
       shop: { connect: { id: data.shopId } },
     };
+    (persistenceData as any).allowDiscount =
+      data.allowDiscount !== undefined ? data.allowDiscount : true;
+    (persistenceData as any).maxDiscountPct = data.maxDiscountPct ?? null;
 
     if (data.categoryId) {
       persistenceData.category = { connect: { id: data.categoryId } };
@@ -101,6 +104,8 @@ export class ProductMapper {
       prismaData.updatedAt,
       isComposed,
       componentSummaries,
+      (prismaData as any).allowDiscount !== undefined ? Boolean((prismaData as any).allowDiscount) : true,
+      (prismaData as any).maxDiscountPct != null ? Number((prismaData as any).maxDiscountPct) : null,
     );
   }
   toUpdatePersistence(data: UpdateProductDto): Prisma.ProductUpdateInput {
@@ -116,6 +121,8 @@ export class ProductMapper {
     if (data.minStockQty !== undefined) updateData.minStockQty = toDecimal(data.minStockQty);
     if (data.maxStockQty !== undefined) updateData.maxStockQty = toDecimalOrNull(data.maxStockQty);
     if (data.hasBatchTracking !== undefined) updateData.hasBatchTracking = data.hasBatchTracking;
+    if (data.allowDiscount !== undefined) (updateData as any).allowDiscount = data.allowDiscount;
+    if (data.maxDiscountPct !== undefined) (updateData as any).maxDiscountPct = data.maxDiscountPct;
     if (data.metadata !== undefined) updateData.metadata = data.metadata;
     if (data.isActive !== undefined) updateData.isActive = data.isActive;
     if (data.expiryDate !== undefined) updateData.expiryDate = data.expiryDate ? new Date(data.expiryDate) : null;

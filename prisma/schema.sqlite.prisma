@@ -250,6 +250,8 @@ model Product {
   maxStockQty Float?               // ← Decimal? @db.Decimal(12,3)
 
   hasBatchTracking Boolean @default(false)
+  allowDiscount    Boolean @default(true)
+  maxDiscountPct   Float?
   metadata         Json?
   isActive         Boolean @default(true)
 
@@ -397,6 +399,9 @@ model Sale {
   totalAmount    Float      // ← Decimal @db.Decimal(12,2)
   paidAmount     Float      @default(0)  // ← Decimal @default(0) @db.Decimal(12,2)
   changeAmount   Float      @default(0)  // ← Decimal @default(0) @db.Decimal(12,2)
+  discountReason           String?
+  discountBeneficiaryName  String?
+  discountBeneficiaryPhone String?
 
   notes String?
 

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/swagger';
 import { CreateSaleUseCase }   from '../../application/usecases/create-sale.usecase.js';
 import { SendSaleReceiptEmailUseCase } from '../../application/usecases/send-sale-receipt-email.usecase.js';
+import { DiscountAuditService } from '../../application/services/discount-audit.service.js';
 import { SendReceiptEmailDto } from '../../application/dtos/send-receipt-email.dto.js';
 import { FindSaleByIdUseCase } from '../../application/usecases/find-sale-by-id.usecase.js';
 import { FindAllSalesUseCase } from '../../application/usecases/find-all-sales.usecase.js';
@@ -33,6 +34,7 @@ export class SaleController {
   constructor(
     private readonly createUseCase:   CreateSaleUseCase,
     private readonly sendReceiptUseCase: SendSaleReceiptEmailUseCase,
+    private readonly discountAuditService: DiscountAuditService,
     private readonly findByIdUseCase: FindSaleByIdUseCase,
     private readonly findAllUseCase:  FindAllSalesUseCase,
     private readonly voidUseCase:     VoidSaleUseCase,
@@ -50,6 +52,13 @@ export class SaleController {
   async create(@Body() dto: CreateSaleDto): Promise<SaleResponseDto> {
     const sale = await this.createUseCase.execute(dto);
 
+    // Traçabilité & alerte email anti-fraude sur les remises (non bloquant)
+    this.discountAuditService
+      .handlePostSaleDiscount(sale, dto)
+      .catch((err) =>
+        this.logger.warn(`Audit remise échoué (${sale.getReceiptNumber()}) : ${err?.message ?? err}`),
+      );
+
     // Envoi optionnel du reçu par email — non bloquant, n'impacte jamais la vente
     if (dto.receiptEmail) {
       this.sendReceiptUseCase
@@ -60,6 +69,29 @@ export class SaleController {
     }
 
     return toSaleResponseDto(sale);
+  }
+
+  // ── GET /sales/discount-audit ─────────────────────────────────
+
+  @Get('discount-audit')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Tableau de contrôle anti-fraude des remises (Admin / RH)',
+    description:
+      'Retourne le taux de remise par caissière, les clients/téléphones bénéficiaires récurrents suspects ' +
+      'et le détail complet de chaque vente remisée (caissière, client bénéficiaire + téléphone, motif, montant).',
+  })
+  @ApiQuery({ name: 'shopId', required: true, description: 'ID de la boutique' })
+  @ApiQuery({ name: 'fromDate', required: false, description: 'Date début ISO 8601' })
+  @ApiQuery({ name: 'toDate', required: false, description: 'Date fin ISO 8601' })
+  @ApiQuery({ name: 'userId', required: false, description: 'Filtrer par caissier' })
+  async getDiscountAudit(
+    @Query('shopId') shopId: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('userId') userId?: string,
+  ) {
+    return this.discountAuditService.getDiscountAudit({ shopId, fromDate, toDate, userId });
   }
 
   // ── POST /sales/:id/send-receipt ──────────────────────────────

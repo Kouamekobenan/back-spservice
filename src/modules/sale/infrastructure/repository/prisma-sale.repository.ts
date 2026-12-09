@@ -120,16 +120,25 @@ export class PrismaSaleRepository implements ISaleRepository {
 
         // Résoudre customerId et cashSessionId (supporte UUID serveur ou localId hors-ligne)
         let resolvedCustomerId: string | undefined = data.customerId;
+        let resolvedCustomer: { id: string; name: string; phone: string | null; email: string | null } | null = null;
         if (data.customerId) {
           const customer = await tx.customer.findFirst({
             where: { OR: [{ id: data.customerId }, { localId: data.customerId }] },
-            select: { id: true },
+            select: { id: true, name: true, phone: true, email: true },
           });
           if (!customer) {
             throw new BadRequestException(`Client ${data.customerId} non trouvé`);
           }
           resolvedCustomerId = customer.id;
+          resolvedCustomer = customer;
         }
+
+        // Vérifier le rôle du vendeur pour les règles anti-fraude sur les prix et remises
+        const seller = await tx.user.findUnique({
+          where: { id: data.userId },
+          select: { role: true },
+        });
+        const isCashier = seller?.role === 'CASHIER';
 
         let resolvedCashSessionId: string | undefined = data.cashSessionId;
         if (data.cashSessionId) {
@@ -140,12 +149,42 @@ export class PrismaSaleRepository implements ISaleRepository {
           resolvedCashSessionId = session ? session.id : undefined;
         }
 
-        // 3. Calculate totals (en prenant en compte les remises par ligne de manière cohérente)
+        // 3. Calculate totals + Contrôles anti-fraude sur prix unitaire et remises
         const preparedItems = data.items.map((item, i) => {
           const product = products[i]!;
           const qty = Number(item.quantity);
           const unitPrice = Number(item.unitPrice);
           const discount = Number(item.discount || 0);
+          const sellingPrice = Number(product.sellingPrice);
+          const wholeSalePrice = product.wholeSalePrice != null ? Number(product.wholeSalePrice) : null;
+          const minAllowedPrice = wholeSalePrice != null ? Math.min(sellingPrice, wholeSalePrice) : sellingPrice;
+
+          // Verrou prix unitaire pour les caissiers (empêche de cacher une remise en baissant unitPrice)
+          if (isCashier && unitPrice < minAllowedPrice) {
+            throw new BadRequestException(
+              `Prix unitaire non autorisé pour "${product.name}" (${unitPrice} < prix catalogue ${minAllowedPrice}). ` +
+              'Utilisez le champ Remise pour toute réduction afin qu’elle soit tracée.',
+            );
+          }
+
+          // Contrôle éligibilité & plafond de remise par produit
+          if (discount > 0 && isCashier) {
+            const allowDiscount = (product as any).allowDiscount !== false;
+            if (!allowDiscount) {
+              throw new BadRequestException(
+                `Aucune remise n'est autorisée sur le produit "${product.name}".`,
+              );
+            }
+            const maxPct = (product as any).maxDiscountPct != null ? Number((product as any).maxDiscountPct) : null;
+            if (maxPct != null && unitPrice > 0) {
+              const appliedPct = (discount / unitPrice) * 100;
+              if (appliedPct > maxPct + 0.01) {
+                throw new BadRequestException(
+                  `Remise trop élevée sur "${product.name}" (${appliedPct.toFixed(1)}% > plafond autorisé ${maxPct}%).`,
+                );
+              }
+            }
+          }
           const totalPrice = Math.max(0, (unitPrice - discount) * qty);
           return {
             productId: product.id,
@@ -159,9 +198,29 @@ export class PrismaSaleRepository implements ISaleRepository {
         });
 
         const subtotal = preparedItems.reduce((sum, item) => sum + item.totalPrice, 0);
+        const lineDiscountsTotal = preparedItems.reduce((sum, item) => sum + item.discount * item.quantity, 0);
         const discountAmount = Number(data.discountAmount || 0);
+        const totalAllDiscounts = lineDiscountsTotal + discountAmount;
         const taxAmount = Number(data.taxAmount || 0);
         const totalAmount = Math.max(0, subtotal - discountAmount + taxAmount);
+
+        // Traçabilité obligatoire du bénéficiaire et du motif dès qu'une remise > 0 est accordée par un caissier
+        const beneficiaryName = data.discountBeneficiaryName?.trim() || resolvedCustomer?.name || null;
+        const beneficiaryPhone = data.discountBeneficiaryPhone?.trim() || resolvedCustomer?.phone || null;
+        const discountReason = data.discountReason?.trim() || null;
+
+        if (isCashier && totalAllDiscounts > 0) {
+          if (!beneficiaryName || !beneficiaryPhone) {
+            throw new BadRequestException(
+              'Pour accorder une remise, vous devez identifier le client bénéficiaire (client enregistré avec téléphone, ou Nom + Téléphone).',
+            );
+          }
+          if (!discountReason) {
+            throw new BadRequestException(
+              'Un motif de remise (ex: Client fidèle, Achat groupé) est obligatoire.',
+            );
+          }
+        }
 
         const totalTendered = (data.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
         const creditAmount = (data.payments || [])
@@ -188,7 +247,7 @@ export class PrismaSaleRepository implements ISaleRepository {
         const status = totalDebtToAdd > 0 ? 'PARTIALLY_PAID' : 'COMPLETED';
 
         // 4. Create sale + items + payments
-        const sale = await tx.sale.create({
+        const sale = await (tx.sale as any).create({
           data: {
             receiptNumber,
             status,
@@ -202,6 +261,9 @@ export class PrismaSaleRepository implements ISaleRepository {
             totalAmount,
             paidAmount,
             changeAmount,
+            discountReason,
+            discountBeneficiaryName: totalAllDiscounts > 0 ? beneficiaryName : null,
+            discountBeneficiaryPhone: totalAllDiscounts > 0 ? beneficiaryPhone : null,
             notes: data.notes,
             items: {
               create: preparedItems,

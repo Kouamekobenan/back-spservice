@@ -101,6 +101,33 @@ export class CreateSaleDto {
   notes?: string;
 
   @ApiProperty({
+    example: 'Client fidèle / Achat groupé',
+    required: false,
+    description: 'Motif de la remise (obligatoire pour un caissier dès qu’une remise > 0 est appliquée)',
+  })
+  @IsString()
+  @IsOptional()
+  discountReason?: string;
+
+  @ApiProperty({
+    example: 'M. Diallo Amadou',
+    required: false,
+    description: 'Nom du client bénéficiaire de la remise (si aucun customerId enregistré n’est sélectionné)',
+  })
+  @IsString()
+  @IsOptional()
+  discountBeneficiaryName?: string;
+
+  @ApiProperty({
+    example: '+225 07 00 00 00 00',
+    required: false,
+    description: 'Téléphone du client bénéficiaire de la remise (pour contrôle/rappel aléatoire par le patron)',
+  })
+  @IsString()
+  @IsOptional()
+  discountBeneficiaryPhone?: string;
+
+  @ApiProperty({
     example: 'client@exemple.com',
     required: false,
     description: 'Si renseigné, le reçu est envoyé par email après la vente (sans bloquer la caisse).',

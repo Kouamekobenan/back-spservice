@@ -72,6 +72,21 @@ export interface PayslipMailOptions {
   filename: string;
 }
 
+export interface DiscountAlertMailOptions {
+  to: string;
+  shopName: string;
+  receiptNumber: string;
+  cashierName: string;
+  beneficiaryName: string;
+  beneficiaryPhone?: string | null;
+  discountReason: string;
+  totalDiscount: number;
+  grossAmount: number;
+  totalAmount: number;
+  discountPct: number;
+  date: string;
+}
+
 interface InternalMailPayload {
   to: string;
   subject: string;
@@ -344,6 +359,33 @@ export class MailService {
       });
     } catch (error) {
       this.logger.error(`Échec envoi bulletin de paie ${options.payslipNumber} à ${options.to}`, error);
+      throw error;
+    }
+  }
+
+  async sendDiscountAlert(options: DiscountAlertMailOptions): Promise<void> {
+    try {
+      await this.deliver({
+        to: options.to,
+        subject: `[Alerte Remise] ${fmtMoney(options.totalDiscount)} FCFA — ${options.shopName} (${options.cashierName})`,
+        template: 'discount-alert/discount-alert',
+        context: {
+          shopName: options.shopName,
+          receiptNumber: options.receiptNumber,
+          cashierName: options.cashierName,
+          beneficiaryName: options.beneficiaryName,
+          beneficiaryPhone: options.beneficiaryPhone ?? '',
+          discountReason: options.discountReason,
+          totalDiscount: fmtMoney(options.totalDiscount),
+          grossAmount: fmtMoney(options.grossAmount),
+          totalAmount: fmtMoney(options.totalAmount),
+          discountPct: options.discountPct,
+          date: options.date,
+          year: new Date().getFullYear(),
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Échec envoi alerte remise #${options.receiptNumber} à ${options.to}`, error);
       throw error;
     }
   }

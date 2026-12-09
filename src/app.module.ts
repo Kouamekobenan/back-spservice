@@ -18,6 +18,7 @@ import { SaleModule } from './modules/sale/sale.module.js';
 import { QuoteModule } from './modules/quote/quote.module.js';
 import { DebtReminderModule } from './modules/debt-reminder/debt-reminder.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
+import { SystemHealthModule } from './modules/system-health/system-health.module.js';
 import { SupplierModule } from './modules/supplier/supplier.module.js';
 import { PurchaseOrderModule } from './modules/purchase-order/purchase-order.module.js';
 import { StockTransferModule } from './modules/stock-transfer/stock-transfer.module.js';
@@ -60,6 +61,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     QuoteModule,
     DebtReminderModule,
     HrModule,
+    SystemHealthModule,
     SupplierModule,
     PurchaseOrderModule,
     StockTransferModule,
