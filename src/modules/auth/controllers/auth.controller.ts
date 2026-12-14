@@ -143,7 +143,7 @@ export class AuthController {
    * Connexion utilisateur
    */
   @Public() //  Uniquement pour cette route
-  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
+  @Throttle({ default: { limit: 20, ttl: 15 * 60_000 } })
   @Post('login')
   @ApiOperation({ summary: "Connexion d'un utilisateur" })
   @ApiResponse({
@@ -267,7 +267,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
+  @Throttle({ default: { limit: 20, ttl: 15 * 60_000 } })
   @Post('pin-login')
   @ApiOperation({
     summary: 'Connexion par PIN (alternative offline)',
