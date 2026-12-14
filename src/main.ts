@@ -14,6 +14,10 @@ async function bootstrap() {
         : ['log', 'error', 'warn', 'debug', 'verbose'],
   });
 
+  // Indispensable derrière le reverse proxy Render : permet à Express et @nestjs/throttler
+  // d'utiliser la vraie IP client (X-Forwarded-For) au lieu de partager 1 seule IP proxy.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+
   // ─────────────────────────────────────────────
   // 2. CONFIGURATION GÉNÉRALE (port, host, préfixe)
   // ─────────────────────────────────────────────

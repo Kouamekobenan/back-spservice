@@ -47,12 +47,12 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     EventEmitterModule.forRoot(),
-    // Protection anti-DDoS / anti-brute-force (120 req/min par défaut)
+    // Protection anti-DDoS / anti-brute-force (300 req/min par IP réelle — compatible multi-caisses en boutique)
     ThrottlerModule.forRoot([
       {
         name: 'default',
         ttl: 60_000,
-        limit: 120,
+        limit: 300,
       },
     ]),
     // Vos autres modules
