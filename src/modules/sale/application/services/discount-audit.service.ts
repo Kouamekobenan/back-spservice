@@ -46,9 +46,9 @@ export class DiscountAuditService {
         : Promise.resolve(null),
     ]);
 
-    const beneficiaryName = dto.discountBeneficiaryName?.trim() || customer?.name || 'Non renseigné';
+    const beneficiaryName = dto.discountBeneficiaryName?.trim() || customer?.name || 'Client de passage';
     const beneficiaryPhone = dto.discountBeneficiaryPhone?.trim() || customer?.phone || null;
-    const discountReason = dto.discountReason?.trim() || 'Non précisé';
+    const discountReason = dto.discountReason?.trim() || 'Non renseigné';
 
     // 1. AuditLog systématique
     this.eventEmitter.emit(
@@ -207,8 +207,11 @@ export class DiscountAuditService {
       cashierMap.set(s.userId, cEntry);
 
       if (totalDiscount > 0) {
-        const beneficiaryName = s.discountBeneficiaryName || s.customer?.name || 'Anonyme';
-        const beneficiaryPhone = s.discountBeneficiaryPhone || s.customer?.phone || null;
+        const rawBeneficiaryName = (s.discountBeneficiaryName?.trim() || s.customer?.name?.trim() || '') as string;
+        const rawBeneficiaryPhone = (s.discountBeneficiaryPhone?.trim() || s.customer?.phone?.trim() || '') as string;
+        const beneficiaryName = rawBeneficiaryName || 'Client de passage';
+        const beneficiaryPhone = rawBeneficiaryPhone || null;
+        const discountReason = s.discountReason?.trim() || 'Non renseigné';
         const gross = totalAmount + totalDiscount;
         const discountPct = gross > 0 ? Math.round((totalDiscount / gross) * 1000) / 10 : 0;
 
@@ -221,7 +224,7 @@ export class DiscountAuditService {
           customerId: s.customerId ?? null,
           beneficiaryName,
           beneficiaryPhone,
-          discountReason: s.discountReason ?? null,
+          discountReason,
           totalAmount: Math.round(totalAmount),
           totalDiscount: Math.round(totalDiscount),
           discountPct,
@@ -235,19 +238,23 @@ export class DiscountAuditService {
             })),
         });
 
-        const bKey = (beneficiaryPhone || beneficiaryName).toLowerCase().trim();
-        const bEntry = beneficiaryMap.get(bKey) ?? {
-          key: bKey,
-          beneficiaryName,
-          beneficiaryPhone,
-          discountCount: 0,
-          totalDiscount: 0,
-          cashiers: new Set<string>(),
-        };
-        bEntry.discountCount += 1;
-        bEntry.totalDiscount += totalDiscount;
-        bEntry.cashiers.add(cashierName);
-        beneficiaryMap.set(bKey, bEntry);
+        // Ne regrouper dans suspiciousBeneficiaries que les bénéficiaires réellement identifiés
+        // (jamais regrouper les ventes anonymes / sans nom ni téléphone ensemble)
+        const bKey = (rawBeneficiaryPhone || rawBeneficiaryName).toLowerCase().trim();
+        if (bKey) {
+          const bEntry = beneficiaryMap.get(bKey) ?? {
+            key: bKey,
+            beneficiaryName,
+            beneficiaryPhone,
+            discountCount: 0,
+            totalDiscount: 0,
+            cashiers: new Set<string>(),
+          };
+          bEntry.discountCount += 1;
+          bEntry.totalDiscount += totalDiscount;
+          bEntry.cashiers.add(cashierName);
+          beneficiaryMap.set(bKey, bEntry);
+        }
       }
     }
 

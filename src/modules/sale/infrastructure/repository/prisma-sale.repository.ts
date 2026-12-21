@@ -205,23 +205,10 @@ export class PrismaSaleRepository implements ISaleRepository {
         const taxAmount = Number(data.taxAmount || 0);
         const totalAmount = Math.max(0, subtotal - discountAmount + taxAmount);
 
-        // Traçabilité obligatoire du bénéficiaire et du motif dès qu'une remise > 0 est accordée par un caissier
+        // Traçabilité optionnelle du bénéficiaire et du motif lorsqu'une remise est accordée
         const beneficiaryName = data.discountBeneficiaryName?.trim() || resolvedCustomer?.name || null;
         const beneficiaryPhone = data.discountBeneficiaryPhone?.trim() || resolvedCustomer?.phone || null;
         const discountReason = data.discountReason?.trim() || null;
-
-        if (isCashier && totalAllDiscounts > 0) {
-          if (!beneficiaryName || !beneficiaryPhone) {
-            throw new BadRequestException(
-              'Pour accorder une remise, vous devez identifier le client bénéficiaire (client enregistré avec téléphone, ou Nom + Téléphone).',
-            );
-          }
-          if (!discountReason) {
-            throw new BadRequestException(
-              'Un motif de remise (ex: Client fidèle, Achat groupé) est obligatoire.',
-            );
-          }
-        }
 
         const totalTendered = (data.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
         const creditAmount = (data.payments || [])

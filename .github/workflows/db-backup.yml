@@ -2,8 +2,8 @@ name: Nightly Encrypted PostgreSQL Backup
 
 on:
   schedule:
-    # Tous les jours à 02h00 UTC
-    - cron: '0 2 * * *'
+    # Tous les jours à 03h23 UTC (horaire décalé hors heure de pointe GitHub Actions)
+    - cron: '23 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,7 @@ jobs:
         env:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          PGCONNECT_TIMEOUT: '30'
         run: |
           set -euo pipefail
           STAMP=$(date -u +"%Y-%m-%d_%H-%M-%S_UTC")
@@ -46,15 +47,28 @@ jobs:
           ENC_FILE="${RAW_FILE}.enc"
           SHA_FILE="${ENC_FILE}.sha256"
 
-          echo "📦 Exécution de pg_dump..."
-          pg_dump "$PROD_DATABASE_URL" \
-            --no-owner \
-            --no-privileges \
-            --format=plain \
-            | gzip -9 > "$RAW_FILE"
+          DUMP_OK=0
+          for ATTEMPT in 1 2 3; do
+            echo "📦 Exécution de pg_dump (tentative ${ATTEMPT}/3)..."
+            rm -f "$RAW_FILE"
+            if pg_dump "$PROD_DATABASE_URL" \
+              --no-owner \
+              --no-privileges \
+              --lock-wait-timeout=60000 \
+              --format=plain \
+              | gzip -9 > "$RAW_FILE" \
+              && [ -s "$RAW_FILE" ] \
+              && gzip -t "$RAW_FILE"; then
+              DUMP_OK=1
+              echo "✅ pg_dump réussi à la tentative ${ATTEMPT}/3."
+              break
+            fi
+            echo "⚠️ Échec pg_dump (tentative ${ATTEMPT}/3). Nouvelle tentative dans 20s..."
+            sleep 20
+          done
 
-          if [ ! -s "$RAW_FILE" ]; then
-            echo "❌ Le dump est vide."
+          if [ "$DUMP_OK" -ne 1 ]; then
+            echo "❌ Échec définitif de pg_dump après 3 tentatives."
             exit 1
           fi
 
