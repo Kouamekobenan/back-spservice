@@ -103,7 +103,7 @@ export class CreateSaleDto {
   @ApiProperty({
     example: 'Client fidèle / Achat groupé',
     required: false,
-    description: 'Motif de la remise (obligatoire pour un caissier dès qu’une remise > 0 est appliquée)',
+    description: 'Motif de la remise (optionnel pour tous les rôles)',
   })
   @IsString()
   @IsOptional()
